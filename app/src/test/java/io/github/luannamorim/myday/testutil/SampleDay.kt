@@ -6,6 +6,8 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import io.github.luannamorim.myday.domain.model.DayActivity
+import io.github.luannamorim.myday.domain.model.Phrase
+import io.github.luannamorim.myday.domain.model.TimeSlot
 import kotlinx.coroutines.Dispatchers
 import java.io.File
 import java.time.DayOfWeek
@@ -35,7 +37,7 @@ class SampleDay(private val portuguese: Boolean) {
 
     val activities: List<DayActivity> = listOf(
         DayActivity(1, text("Acordar", "Wake up"), 6 * 60 + 30, EVERY_DAY, description = text("Copo de água antes do café", "A glass of water before coffee"), imagePath = photo("sunrise")),
-        DayActivity(2, text("Treino", "Workout"), 7 * 60, setOf(TUESDAY, THURSDAY, SATURDAY), description = text("Peito e tríceps", "Chest and triceps"), imagePath = photo("gym"), endMinute = 8 * 60 + 10),
+        DayActivity(2, text("Treino", "Workout"), 7 * 60, setOf(TUESDAY, THURSDAY, SATURDAY), description = text("Peito e tríceps", "Chest and triceps"), imagePath = photo("gym"), endMinute = 8 * 60 + 10, moreTimes = listOf(TimeSlot(18 * 60 + 30, 19 * 60 + 15))),
         DayActivity(3, text("Trabalho", "Work"), 9 * 60, setOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), description = text("Começar pela tarefa mais difícil", "Hardest task first"), endMinute = 17 * 60),
         DayActivity(4, text("Almoço", "Lunch"), 12 * 60 + 30, EVERY_DAY, imagePath = photo("lunch"), endMinute = 13 * 60 + 30),
         DayActivity(5, text("Reunião do projeto", "Project meeting"), 15 * 60, setOf(TUESDAY), link = "https://meet.example.com/project"),
@@ -43,6 +45,13 @@ class SampleDay(private val portuguese: Boolean) {
         DayActivity(7, text("Dentista", "Dentist"), 10 * 60, date = today.plusDays(1), endMinute = 11 * 60),
         DayActivity(8, text("Dormir", "Sleep"), 22 * 60 + 30, DayOfWeek.entries.toSet(), description = text("Celular longe da cama", "Phone away from the bed"), endMinute = 6 * 60 + 30),
     )
+
+    val phrases: List<Phrase> = listOf(
+        text("Um dia de cada vez, mas todo dia.", "One day at a time, but every day."),
+        text("Começa pequeno, mas começa.", "Start small, but start."),
+        text("Feito é melhor que perfeito.", "Done is better than perfect."),
+        text("Descansar também é parte do plano.", "Resting is part of the plan too."),
+    ).mapIndexed { index, text -> Phrase(index + 1L, text) }
 
     companion object {
         /** Loads the photos right away, so captures don't race with Coil's threads. */

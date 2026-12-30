@@ -19,4 +19,6 @@ object DatabaseModule {
         Room.databaseBuilder(context, MyDayDatabase::class.java, MyDayDatabase.NAME).build()
 
     @Provides fun provideActivityDao(db: MyDayDatabase) = db.activityDao()
+
+    @Provides fun providePhraseDao(db: MyDayDatabase) = db.phraseDao()
 }

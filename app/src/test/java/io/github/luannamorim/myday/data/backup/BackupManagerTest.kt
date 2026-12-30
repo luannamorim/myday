@@ -7,7 +7,9 @@ import io.github.luannamorim.myday.domain.backup.BackupError
 import io.github.luannamorim.myday.domain.backup.DayActivityDto
 import io.github.luannamorim.myday.domain.backup.KeyDerivation
 import io.github.luannamorim.myday.domain.model.DayActivity
+import io.github.luannamorim.myday.domain.model.SkippedTime
 import io.github.luannamorim.myday.domain.model.ThemeMode
+import io.github.luannamorim.myday.domain.model.TimeSlot
 import io.github.luannamorim.myday.testutil.TestEnv
 import io.github.luannamorim.myday.testutil.TEST_ITERATIONS
 import io.github.luannamorim.myday.testutil.activity
@@ -49,6 +51,11 @@ class BackupManagerTest {
         env.repo.save(activity("Acordar", 390, endMinute = 400).copy(description = "Copo de água", imagePath = photo))
         env.repo.save(activity("Treino", 420, setOf(DayOfWeek.TUESDAY, DayOfWeek.SUNDAY)).copy(link = "https://example.com/treino", remind = false))
         env.repo.save(DayActivity(name = "Dentista", minuteOfDay = 1439, date = env.today.plusDays(2)))
+        val pill = env.repo.save(activity("Remédio", 480).copy(moreTimes = listOf(TimeSlot(840, 845), TimeSlot(1200))))
+        env.repo.skip(pill, SkippedTime(env.today, 840))
+        env.phrases.save(0, "Um dia de cada vez")
+        env.phrases.save(0, "Começa pequeno")
+        env.phrases.showNext()
     }
 
     private suspend fun backupBytes(): ByteArray {
@@ -63,7 +70,9 @@ class BackupManagerTest {
         populate(path)
         env.settings.update { it.copy(themeMode = ThemeMode.LIGHT) }
         val before = SnapshotMapper.export(env.db)
-        assertEquals(3, before.activities.size)
+        assertEquals(4, before.activities.size)
+        assertEquals(1, before.skippedTimes.size)
+        assertEquals(listOf(1L, 2L), before.phrases.map { it.shownOrder })
         val backup = backupBytes()
 
         // Wipe local state.

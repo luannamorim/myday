@@ -1,6 +1,9 @@
 package io.github.luannamorim.myday.domain.day
 
 import io.github.luannamorim.myday.domain.model.DayActivity
+import io.github.luannamorim.myday.domain.model.MINUTES_PER_DAY
+import io.github.luannamorim.myday.domain.model.SkippedTime
+import io.github.luannamorim.myday.domain.model.TimeSlot
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -23,6 +26,9 @@ data class DayLine(
 /** The next start or, when it comes first, the end of what is going on. */
 data class NextUp(val activity: DayActivity, val isEnd: Boolean, val minutes: Int)
 
+/** How far the time went ([progress], 0..1) from the start of a row to the next time on the bar. */
+data class NowBeside(val minute: Int, val progress: Float)
+
 /** One row of the line. The rail is thick while something with an end is going on ("busy") and thin otherwise. */
 sealed interface LineRow {
     val minute: Int
@@ -41,6 +47,8 @@ sealed interface LineRow {
         override val busyBefore: Boolean,
         /** Below the whole row, so after the end when the row includes it. */
         override val busyAfter: Boolean,
+        /** "Now", while the bar goes on beside this row; it has no row of its own then. */
+        val now: NowBeside? = null,
     ) : LineRow {
         override val minute: Int get() = activity.minuteOfDay
     }
@@ -62,16 +70,19 @@ sealed interface LineRow {
 
 /** Pure rules of what happens when. */
 object DaySchedule {
-    private const val MINUTES_PER_DAY = DayActivity.MINUTES_PER_DAY
-
     fun localTime(minuteOfDay: Int): LocalTime = LocalTime.ofSecondOfDay(minuteOfDay.coerceIn(0, MINUTES_PER_DAY - 1) * 60L)
 
+    /** By its schedule, whether or not something is off on that day. */
     fun occursOn(activity: DayActivity, date: LocalDate): Boolean =
         if (activity.isRepeating) date.dayOfWeek in activity.days else activity.date == date
 
-    /** Activities of [date] by time; the oldest one first when two share a time. */
+    /** When [activity] happens on [date], in order, without the times that are off that day. */
+    fun timesOn(activity: DayActivity, date: LocalDate): List<TimeSlot> =
+        if (occursOn(activity, date)) activity.times.filterNot { SkippedTime(date, it.start) in activity.skipped } else emptyList()
+
+    /** What happens on [date], by time: one item per time, so an activity can be there more than once. The oldest one first when two share a time. */
     fun activitiesOn(activities: List<DayActivity>, date: LocalDate): List<DayActivity> =
-        activities.filter { occursOn(it, date) }.sortedWith(ORDER)
+        activities.flatMap { activity -> timesOn(activity, date).map(activity::at) }.sortedWith(ORDER)
 
     /** The line of [date]; starts and ends count from their exact minute on. */
     fun dayLine(activities: List<DayActivity>, date: LocalDate, now: LocalDateTime): DayLine {
@@ -90,12 +101,11 @@ object DaySchedule {
 
     /** [items] in order; [now] is null on any day but today. */
     private fun rows(items: List<DayActivity>, now: Int?): List<LineRow> {
-        // A start, "now" or another end between the start and the end pushes the end to a row of its own.
+        // A start or another end between the start and the end pushes the end to a row of its own.
         fun needsEndRow(index: Int): Boolean {
             val a = items[index]
             if (a.duration == 0 || a.endsNextDay) return false
-            return (now != null && a.minuteOfDay <= now && now < a.endsAt) ||
-                items.drop(index + 1).any { it.minuteOfDay < a.endsAt } ||
+            return items.drop(index + 1).any { it.minuteOfDay < a.endsAt } ||
                 items.take(index).any { it.endsAt > a.minuteOfDay && it.endsAt < a.endsAt }
         }
 
@@ -108,23 +118,39 @@ object DaySchedule {
             ).sortedWith(compareBy({ it.minute }, { it.kind }))
 
         val open = mutableSetOf<Int>()
-        return marks.map { (minute, kind, index) ->
+        val rows = mutableListOf<LineRow>()
+        marks.forEachIndexed { position, (minute, kind, index) ->
             val before = open.isNotEmpty()
             val passed = now != null && minute <= now
             when (kind) {
                 0 -> {
                     open -= index
-                    LineRow.End(items[index], passed, before, open.isNotEmpty())
+                    rows += LineRow.End(items[index], passed, before, open.isNotEmpty())
                 }
                 1 -> {
                     val a = items[index]
                     val includesEnd = a.duration > 0 && !a.endsNextDay && index !in endRows
                     if (a.duration > 0 && !includesEnd) open += index
-                    LineRow.Start(a, isOver = now != null && a.endsAt <= now, includesEnd, passed, before, open.isNotEmpty())
+                    rows += LineRow.Start(a, isOver = now != null && a.endsAt <= now, includesEnd, passed, before, open.isNotEmpty())
                 }
-                else -> LineRow.Now(minute, before, open.isNotEmpty())
+                else -> {
+                    val last = rows.lastOrNull() as? LineRow.Start
+                    // The next time on the bar beside the last card, if the bar goes on there.
+                    val until = when {
+                        last == null -> null
+                        last.includesEnd -> last.activity.endsAt.takeIf { it > minute }
+                        open.isEmpty() -> null
+                        else -> marks.getOrNull(position + 1)?.minute ?: open.minOf { items[it].endsAt }
+                    }
+                    if (last == null || until == null) {
+                        rows += LineRow.Now(minute, before, open.isNotEmpty())
+                    } else {
+                        rows[rows.lastIndex] = last.copy(now = NowBeside(minute, (minute - last.minute).toFloat() / (until - last.minute)))
+                    }
+                }
             }
         }
+        return rows
     }
 
     private data class Mark(val minute: Int, val kind: Int, val index: Int)
@@ -135,16 +161,11 @@ object DaySchedule {
      * by the gap (02:30 becomes 03:30); on an overlap the earlier of the two instants is used.
      */
     fun nextTrigger(activity: DayActivity, now: ZonedDateTime): ZonedDateTime? {
-        val time = localTime(activity.minuteOfDay)
-        if (!activity.isRepeating) {
-            return activity.date?.let { ZonedDateTime.of(it, time, now.zone) }?.takeIf { it.isAfter(now) }
-        }
         val today = now.toLocalDate()
-        // Today (if still ahead) through the same weekday next week.
-        return (0L..7L).asSequence()
-            .map { today.plusDays(it) }
-            .filter { it.dayOfWeek in activity.days }
-            .map { ZonedDateTime.of(it, time, now.zone) }
+        // Today through the same weekday in two weeks: next week's may be off.
+        val dates = if (activity.isRepeating) (0L..14L).map(today::plusDays) else listOfNotNull(activity.date)
+        return dates.asSequence()
+            .flatMap { date -> timesOn(activity, date).map { ZonedDateTime.of(date, localTime(it.start), now.zone) } }
             .firstOrNull { it.isAfter(now) }
     }
 

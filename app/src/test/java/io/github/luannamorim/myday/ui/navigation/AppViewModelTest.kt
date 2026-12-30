@@ -4,7 +4,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.luannamorim.myday.core.time.FakeTimeSource
 import io.github.luannamorim.myday.testutil.MainDispatcherRule
+import io.github.luannamorim.myday.testutil.TestEnv
 import io.github.luannamorim.myday.testutil.testSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,7 +26,10 @@ class AppViewModelTest {
     @get:Rule val main = MainDispatcherRule()
     private val time = FakeTimeSource()
     private val handle = SavedStateHandle()
-    private fun vm() = AppViewModel(handle, time, testSettings())
+    private val env = TestEnv()
+    private fun vm() = AppViewModel(handle, time, testSettings(), env.phrases, CoroutineScope(Dispatchers.Unconfined))
+
+    @After fun tearDown() = env.close()
 
     @Test
     fun shortAbsence_keepsTheDay_longOneOpensOnToday() {
@@ -45,5 +55,17 @@ class AppViewModelTest {
         val restored = vm()
         restored.onForeground()
         assertEquals(true, restored.showToday.value)
+    }
+
+    @Test
+    fun leavingTheApp_hasAnotherPhraseReady() = runBlocking {
+        env.phrases.save(0, "a")
+        env.phrases.save(0, "b")
+        val vm = vm()
+        vm.onForeground()
+        assertEquals("a", env.phrases.current.first()!!.text)
+        vm.onBackground()
+        withTimeout(5_000) { env.phrases.current.first { it!!.text == "b" } }
+        Unit
     }
 }

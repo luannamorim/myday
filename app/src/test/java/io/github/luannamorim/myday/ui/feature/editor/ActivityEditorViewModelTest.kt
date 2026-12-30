@@ -6,12 +6,16 @@ import androidx.lifecycle.ViewModelStore
 import androidx.navigation.testing.invoke
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.luannamorim.myday.domain.model.DayActivity
+import io.github.luannamorim.myday.domain.model.SkippedTime
+import io.github.luannamorim.myday.domain.model.TimeSlot
 import io.github.luannamorim.myday.testutil.EVERY_DAY
 import io.github.luannamorim.myday.testutil.MainDispatcherRule
 import io.github.luannamorim.myday.testutil.TestEnv
 import io.github.luannamorim.myday.testutil.activity
 import io.github.luannamorim.myday.testutil.awaitUntil
 import io.github.luannamorim.myday.ui.navigation.ActivityEditorRoute
+import java.io.File
+import java.time.DayOfWeek
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -26,8 +30,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.time.DayOfWeek
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -59,7 +61,7 @@ class ActivityEditorViewModelTest {
         val vm = editor()
         assertTrue(vm.state.value.isNew)
         assertFalse(vm.state.value.changed)
-        vm.edit { it.copy(name = "  Acordar ", minuteOfDay = 390, description = "  ", link = " exemplo.com/a ") }
+        vm.edit { it.copy(name = "  Acordar ", times = listOf(TimeSlot(390)), description = "  ", link = " exemplo.com/a ") }
         assertTrue(vm.state.value.changed)
         vm.save()
         vm.state.awaitUntil { it.finished }
@@ -85,13 +87,13 @@ class ActivityEditorViewModelTest {
     @Test
     fun problems_areShownOnlyAfterARefusedSave_andGoAwayWhenFixed() = runBlocking {
         val vm = editor()
-        vm.edit { it.copy(days = emptySet(), endMinute = it.minuteOfDay, link = "javascript:alert(1)") }
+        vm.edit { it.copy(days = emptySet(), times = listOf(TimeSlot(480, 480)), link = "javascript:alert(1)") }
         assertTrue(vm.state.value.problems.isEmpty())
         vm.save()
         assertEquals(FormProblem.entries.toSet(), vm.state.value.problems)
         assertTrue(env.repo.all().isEmpty())
 
-        vm.edit { it.copy(name = "Ler", days = setOf(DayOfWeek.MONDAY), endMinute = it.minuteOfDay - 1) }
+        vm.edit { it.copy(name = "Ler", days = setOf(DayOfWeek.MONDAY), times = listOf(TimeSlot(480, 479))) }
         assertEquals(setOf(FormProblem.LINK), vm.state.value.problems)
         vm.edit { it.copy(link = "") }
         vm.save()
@@ -119,8 +121,8 @@ class ActivityEditorViewModelTest {
     fun end_canBeRemoved() = runBlocking {
         val id = env.repo.save(activity("Treino", 420, endMinute = 490))
         val vm = editor(ActivityEditorRoute(activityId = id))
-        assertEquals(490, vm.form.endMinute)
-        vm.edit { it.copy(endMinute = null) }
+        assertEquals(listOf(TimeSlot(420, 490)), vm.form.times)
+        vm.edit { it.withTime(0, TimeSlot(420)) }
         assertTrue(vm.state.value.changed)
         vm.save()
         vm.state.awaitUntil { it.finished }
@@ -198,5 +200,43 @@ class ActivityEditorViewModelTest {
         restored.save()
         restored.state.awaitUntil { it.finished }
         assertEquals("Café e leitura", env.repo.get(id)!!.name)
+    }
+
+    @Test
+    fun moreTimes_addChangeAndRemove() = runBlocking {
+        val id = env.repo.save(activity("Treino", 1110, endMinute = 1155))
+        val vm = editor(ActivityEditorRoute(activityId = id))
+        vm.edit { it.plusTimeAt(420) } // as long as the last one
+        assertEquals(listOf(TimeSlot(1110, 1155), TimeSlot(420, 465)), vm.form.times)
+        vm.edit { it.plusTimeAt(420) }
+        assertEquals(TimeProblem.REPEATED, vm.form.timeProblem(2))
+        assertNull(vm.form.timeProblem(1))
+        assertFalse(vm.validate())
+        assertEquals(setOf(FormProblem.TIMES), vm.state.value.problems)
+        vm.edit { it.withTime(2, TimeSlot(1380, 60)) }
+        vm.save()
+        vm.state.awaitUntil { it.finished }
+        assertEquals(listOf(TimeSlot(420, 465), TimeSlot(1110, 1155), TimeSlot(1380, 60)), env.repo.get(id)!!.times)
+
+        val again = editor(ActivityEditorRoute(activityId = id))
+        again.edit { it.withoutTime(0) }
+        again.save()
+        again.state.awaitUntil { it.finished }
+        assertEquals(1110, env.repo.get(id)!!.minuteOfDay)
+        assertEquals(1, env.repo.get(id)!!.moreTimes.size)
+    }
+
+    @Test
+    fun whatIsOffFromTodayOn_canBePutBack() = runBlocking {
+        val id = env.repo.save(activity("Remédio", 840))
+        val today = SkippedTime(env.today, 840)
+        env.repo.skip(id, SkippedTime(env.today.minusDays(1), 840))
+        env.repo.skip(id, today)
+        val vm = editor(ActivityEditorRoute(activityId = id))
+        assertEquals(listOf(today), vm.state.awaitUntil { it.skipped.isNotEmpty() }.skipped)
+        vm.bringBack(today)
+        vm.state.awaitUntil { it.skipped.isEmpty() }
+        assertFalse(vm.state.value.changed)
+        assertFalse(today in env.repo.get(id)!!.skipped)
     }
 }

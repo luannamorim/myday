@@ -1,11 +1,8 @@
 package io.github.luannamorim.myday.domain.day
 
 import io.github.luannamorim.myday.domain.model.DayActivity
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import io.github.luannamorim.myday.domain.model.SkippedTime
+import io.github.luannamorim.myday.domain.model.TimeSlot
 import java.time.DayOfWeek
 import java.time.DayOfWeek.FRIDAY
 import java.time.DayOfWeek.TUESDAY
@@ -13,6 +10,12 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.math.roundToInt
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class DayScheduleTest {
     private val zone = ZoneId.of("America/Sao_Paulo")
@@ -68,10 +71,10 @@ class DayScheduleTest {
         assertFalse(DaySchedule.isOver(wake, LocalDate.parse("2030-01-01")))
     }
 
-    /** "wake", "[gym 420-490]" with its end in the row, "work..." open, "end work", "NOW"; "=" where the rail below is thick. */
+    /** "wake", "[gym 420-490]" with its end in the row, "work..." open, "end work", "NOW" or, beside a card, "@" and how far it went in %; "=" where the rail below is thick. */
     private fun draw(line: DayLine): List<String> = line.rows.map { row ->
         when (row) {
-            is LineRow.Start -> if (row.includesEnd) "[${row.activity.name}]" else row.activity.name
+            is LineRow.Start -> (if (row.includesEnd) "[${row.activity.name}]" else row.activity.name) + (row.now?.let { " @${(it.progress * 100).roundToInt()}" } ?: "")
             is LineRow.End -> "end ${row.activity.name}"
             is LineRow.Now -> "NOW"
         } + if (row.busyAfter) " =" else ""
@@ -134,12 +137,14 @@ class DayScheduleTest {
         val work = a("work", 9, 18)
         val lunch = a("lunch", 12, 13)
         val line = line("10:40", work, lunch)
-        assertEquals(listOf("work =", "NOW =", "[lunch] =", "end work"), draw(line))
+        assertEquals(listOf("work @56 =", "[lunch] =", "end work"), draw(line)) // 100 of the 180 minutes until lunch
         assertFalse((line.rows[0] as LineRow.Start).isOver)
         assertTrue(line.rows[0].passed)
-        assertTrue(line.rows[2].busyBefore)
-        // Alone: the end moves below now, and is back in the row once it is over.
-        assertEquals(listOf("lunch =", "NOW =", "end lunch"), draw(line("12:59", lunch)))
+        assertTrue(line.rows[1].busyBefore)
+        assertFalse(line.rows[1].passed)
+        // Alone: from the start to its own end, which stays in the row.
+        assertEquals(listOf("[lunch] @0"), draw(line("12:00", lunch)))
+        assertEquals(listOf("[lunch] @98"), draw(line("12:59", lunch)))
         assertEquals(listOf("[lunch]", "NOW"), draw(line("13:00", lunch)))
     }
 
@@ -164,7 +169,7 @@ class DayScheduleTest {
         val pill = a("pill", 23)
         assertEquals(listOf("sleep =", "pill ="), draw(line(null, sleep, pill)))
         val late = line("23:30", sleep, pill)
-        assertEquals(listOf("sleep =", "pill =", "NOW ="), draw(late))
+        assertEquals(listOf("sleep =", "pill @7 ="), draw(late)) // 30 of the 450 minutes until it ends tomorrow
         assertFalse((late.rows[0] as LineRow.Start).isOver)
         assertNull("its end is not today", late.next)
         val wednesday = DaySchedule.dayLine(listOf(sleep, pill), tuesday.plusDays(1), LocalDateTime.parse("2026-12-30T00:10"))
@@ -172,5 +177,50 @@ class DayScheduleTest {
         // Ending exactly at midnight is the next day too.
         assertEquals(listOf("tv ="), draw(line(null, a("tv", 22, 0))))
         assertEquals(120, a("tv", 22, 0).duration)
+    }
+
+    /** What the user reported: 17 minutes into four and a half hours is the beginning, not the end. */
+    @Test
+    fun now_movesInProportionToTheTime() {
+        val flow = DayActivity(id = 1, name = "flow", minuteOfDay = 450, days = DayOfWeek.entries.toSet(), endMinute = 720)
+        assertEquals(listOf("[flow] @6"), draw(line("07:47", flow)))
+        assertEquals(listOf("[flow] @50"), draw(line("09:45", flow)))
+        assertEquals(listOf("[flow] @93"), draw(line("11:40", flow)))
+        assertEquals(listOf("[flow]", "NOW"), draw(line("12:00", flow)))
+        assertEquals(listOf("NOW", "[flow]"), draw(line("07:29", flow)))
+    }
+
+    @Test
+    fun now_insideSomethingLonger_goesFromOneTimeToTheNext() {
+        val work = a("work", 9, 18)
+        val pill = a("pill", 14)
+        assertEquals(listOf("work @33 =", "pill =", "end work"), draw(line("10:40", work, pill)))
+        assertEquals(listOf("work =", "pill @25 =", "end work"), draw(line("15:00", work, pill)))
+        // After something inside it ended there is no card beside the bar: a row of its own.
+        assertEquals(listOf("work =", "[lunch] =", "NOW =", "end work"), draw(line("14:00", work, a("lunch", 12, 13))))
+        assertEquals(listOf("work =", "[lunch] @50 =", "end work"), draw(line("12:30", work, a("lunch", 12, 13))))
+    }
+
+    @Test
+    fun severalTimes_areOneItemEach() {
+        val gym = gym.copy(endMinute = 490, moreTimes = listOf(TimeSlot(1110, 1155)))
+        val items = DaySchedule.activitiesOn(listOf(gym, wake), tuesday)
+        assertEquals(listOf(390 to null, 420 to 490, 1110 to 1155), items.map { it.minuteOfDay to it.endMinute })
+        assertTrue(items.all { it.moreTimes.isEmpty() })
+        assertEquals(at("2026-12-29T18:30"), DaySchedule.nextTrigger(gym, at("2026-12-29T07:00")))
+        assertEquals(at("2027-01-01T07:00"), DaySchedule.nextTrigger(gym, at("2026-12-29T18:30")))
+    }
+
+    @Test
+    fun skipped_leavesOnlyThatTimeOfThatDay_andItsReminder() {
+        val gym = gym.copy(moreTimes = listOf(TimeSlot(1110)), skipped = setOf(SkippedTime(tuesday, 420)))
+        assertEquals(listOf(TimeSlot(1110)), DaySchedule.timesOn(gym, tuesday))
+        assertEquals(2, DaySchedule.timesOn(gym, tuesday.plusDays(3)).size)
+        assertEquals(at("2026-12-29T18:30"), DaySchedule.nextTrigger(gym, at("2026-12-29T06:00")))
+        // Once a week, off this week: next week's.
+        val weekly = wake.copy(days = setOf(TUESDAY), skipped = setOf(SkippedTime(tuesday, 390)))
+        assertEquals(at("2027-01-05T06:30"), DaySchedule.nextTrigger(weekly, at("2026-12-29T06:00")))
+        assertEquals(at("2027-01-05T06:30"), DaySchedule.nextTrigger(weekly, at("2026-12-29T09:00")))
+        assertNull(DaySchedule.nextTrigger(dentist.copy(skipped = setOf(SkippedTime(dentist.date!!, 600))), at("2026-12-29T06:00")))
     }
 }

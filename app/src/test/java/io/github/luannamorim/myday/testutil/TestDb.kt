@@ -12,6 +12,7 @@ import io.github.luannamorim.myday.data.images.ImageKind
 import io.github.luannamorim.myday.data.images.ImageStore
 import io.github.luannamorim.myday.data.repository.ActivityRepository
 import io.github.luannamorim.myday.data.repository.BackupTrigger
+import io.github.luannamorim.myday.data.repository.PhraseRepository
 import io.github.luannamorim.myday.domain.model.DayActivity
 import kotlinx.coroutines.Dispatchers
 import java.io.File
@@ -33,6 +34,7 @@ class TestEnv(now: String = "2026-12-29T06:45") {
     val images = ImageStore(context, Dispatchers.Unconfined)
     var changes = 0
     val repo = ActivityRepository(db.activityDao(), images, BackupTrigger { changes++ }, time)
+    val phrases = PhraseRepository(db.phraseDao(), BackupTrigger { changes++ })
     val today: LocalDate = LocalDate.parse(now.substringBefore('T'))
 
     fun ms(text: String): Long = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()

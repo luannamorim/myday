@@ -121,7 +121,7 @@ class BackupArchiveTest {
     @Test
     fun impossibleValues_rejected() {
         val ok = data.activities[0]
-        listOf(
+        val all = listOf(
             ok.copy(minuteOfDay = 1440),
             ok.copy(endMinute = 1440),
             ok.copy(endMinute = -1),
@@ -130,11 +130,21 @@ class BackupArchiveTest {
             ok.copy(days = emptyList(), dateEpochDay = null),
             ok.copy(dateEpochDay = Long.MAX_VALUE),
             ok.copy(id = 2), // repeated
-        ).forEachIndexed { i, bad ->
+            ok.copy(moreTimes = listOf(TimeDto(1440))),
+            ok.copy(moreTimes = listOf(TimeDto(600, 600))),
+            ok.copy(moreTimes = listOf(TimeDto(ok.minuteOfDay))),
+        ).map { data.copy(activities = listOf(it, data.activities[1])) } + listOf(
+            data.copy(skippedTimes = listOf(SkippedTimeDto(99, 20_000, 390))),
+            data.copy(skippedTimes = listOf(SkippedTimeDto(ok.id, 20_000, -1))),
+            data.copy(skippedTimes = List(2) { SkippedTimeDto(ok.id, 20_000, 390) }),
+            data.copy(phrases = List(2) { PhraseDto(1, "a") }),
+            data.copy(phrases = listOf(PhraseDto(0, "a"))),
+        )
+        all.forEachIndexed { i, bad ->
             assertFails<BackupError.Corrupted> {
                 val file = tmp.newFile("bad$i.zip")
                 val images = mapOf("images/activities/a.jpg" to image("a$i.jpg"), "images/activities/b.jpg" to image("b$i.jpg"))
-                file.outputStream().use { BackupArchive.write(it, data.copy(activities = listOf(bad, data.activities[1])), "{}", images, meta) }
+                file.outputStream().use { BackupArchive.write(it, bad, "{}", images, meta) }
                 BackupArchive.read(file, staging())
             }
         }
@@ -144,6 +154,16 @@ class BackupArchiveTest {
     fun activityFrom1_0_0_hasNoEnd() {
         val old = """{"id":1,"name":"Acordar","minuteOfDay":390,"days":[1,2],"dateEpochDay":null,"description":null,"link":null,"imagePath":null,"remind":true,"createdAtMs":5}"""
         assertEquals(DayActivityDto(1, "Acordar", 390, listOf(1, 2), createdAtMs = 5), BackupArchive.json.decodeFromString<DayActivityDto>(old))
+    }
+
+    /** The manifest's counts are compared by every version: files from 1.0.0 and 1.1.0 list only the activities. */
+    @Test
+    fun olderBackup_withoutTheNewFields_isAccepted() {
+        val old = """{"activities":[{"id":1,"name":"Acordar","minuteOfDay":390,"days":[1,2],"remind":true,"createdAtMs":5}]}"""
+        val read = BackupArchive.json.decodeFromString<BackupDataV1>(old)
+        read.requireValid()
+        assertEquals(mapOf("activities" to 1), read.counts())
+        assertEquals(mapOf("activities" to 1), read.copy(phrases = listOf(PhraseDto(1, "a")), skippedTimes = listOf(SkippedTimeDto(1, 20_000, 390))).counts())
     }
 
     @Test

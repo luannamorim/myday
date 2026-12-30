@@ -1,5 +1,6 @@
 package io.github.luannamorim.myday.ui.navigation
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,8 +31,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import io.github.luannamorim.myday.ui.feature.activities.ActivitiesScreen
 import io.github.luannamorim.myday.ui.feature.editor.ActivityEditorScreen
+import io.github.luannamorim.myday.ui.feature.phrases.PhrasesScreen
 import io.github.luannamorim.myday.ui.feature.settings.BackupScreen
 import io.github.luannamorim.myday.ui.feature.settings.SettingsScreen
 import io.github.luannamorim.myday.ui.feature.today.TodayScreen
@@ -45,9 +48,11 @@ fun MyDayNavHost(
     openBackupRequest: Int = 0,
     appViewModel: AppViewModel = hiltViewModel(),
 ) {
+    val activity = LocalActivity.current
     LifecycleStartEffect(appViewModel) {
         appViewModel.onForeground()
-        onStopOrDispose { appViewModel.onBackground() }
+        // Turning the phone is not leaving.
+        onStopOrDispose { if (activity?.isChangingConfigurations != true) appViewModel.onBackground() }
     }
     LaunchedEffect(openBackupRequest) {
         if (openBackupRequest > 0) navController.navigate(BackupRoute) { launchSingleTop = true }
@@ -127,7 +132,9 @@ fun MyDayNavHost(
                 val showToday by appViewModel.showToday.collectAsStateWithLifecycle()
                 TodayScreen(
                     onAdd = { date -> navController.navigate(ActivityEditorRoute(dateEpochDay = date.toEpochDay())) { launchSingleTop = true } },
-                    onOpen = { navController.navigate(ActivityEditorRoute(activityId = it)) { launchSingleTop = true } },
+                    onEdit = { navController.navigate(ActivityEditorRoute(activityId = it)) { launchSingleTop = true } },
+                    onOpenPhrases = { navController.navigate(PhrasesRoute()) { launchSingleTop = true } },
+                    onAddPhrase = { navController.navigate(PhrasesRoute(add = true)) { launchSingleTop = true } },
                     showToday = showToday,
                     onTodayShown = appViewModel::todayShown,
                 )
@@ -141,6 +148,9 @@ fun MyDayNavHost(
             }
             // Popping by route: a second tap during the transition must not close the screen below too.
             composable<ActivityEditorRoute> { ActivityEditorScreen(onClose = { navController.popBackStack<ActivityEditorRoute>(inclusive = true) }) }
+            composable<PhrasesRoute> { entry ->
+                PhrasesScreen(startAdding = entry.toRoute<PhrasesRoute>().add, onBack = { navController.popBackStack<PhrasesRoute>(inclusive = true) })
+            }
             composable<SettingsRoute> {
                 SettingsScreen(
                     onOpenBackup = { navController.navigate(BackupRoute) { launchSingleTop = true } },

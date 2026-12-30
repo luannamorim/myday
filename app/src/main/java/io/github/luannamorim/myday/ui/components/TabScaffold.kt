@@ -36,6 +36,7 @@ fun TabHeader(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    actionsAlignment: Alignment.Vertical = Alignment.Bottom,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
@@ -54,7 +55,7 @@ fun TabHeader(
                 modifier = Modifier.semantics { heading() },
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+        Row(Modifier.align(actionsAlignment), verticalAlignment = Alignment.CenterVertically, content = actions)
     }
 }
 

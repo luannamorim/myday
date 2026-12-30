@@ -7,9 +7,11 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.github.luannamorim.myday.core.time.TimeSource
 import io.github.luannamorim.myday.data.repository.ActivityRepository
 import io.github.luannamorim.myday.di.ApplicationScope
+import io.github.luannamorim.myday.domain.model.TimeSlot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.temporal.ChronoField
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,7 +30,10 @@ class ReminderAlarmHandler @Inject constructor(
     suspend fun onAlarm(id: Long, triggerAtMs: Long) {
         val activity = repository.get(id)?.takeIf { it.remind } ?: return
         val nowMs = time.now().wallMs
-        notifications.post(activity, whenMs = if (triggerAtMs > 0) triggerAtMs else nowMs)
+        val whenMs = if (triggerAtMs > 0) triggerAtMs else nowMs
+        // The time that is due, which may not be the activity's first one.
+        val minute = Instant.ofEpochMilli(whenMs).atZone(time.zone()).get(ChronoField.MINUTE_OF_DAY)
+        notifications.post(activity.at(TimeSlot(minute)), whenMs)
         // Never before the planned moment, so an alarm delivered a bit early does not fire twice.
         scheduler.scheduleNext(activity, Instant.ofEpochMilli(maxOf(nowMs, triggerAtMs)).atZone(time.zone()))
     }

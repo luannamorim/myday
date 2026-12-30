@@ -2,13 +2,16 @@ package io.github.luannamorim.myday.data.repository
 
 import io.github.luannamorim.myday.core.time.TimeSource
 import io.github.luannamorim.myday.data.db.ActivityDao
+import io.github.luannamorim.myday.data.db.SkippedTimeEntity
 import io.github.luannamorim.myday.data.db.toEntity
 import io.github.luannamorim.myday.data.db.toModel
 import io.github.luannamorim.myday.data.images.ImageStore
 import io.github.luannamorim.myday.domain.model.DayActivity
+import io.github.luannamorim.myday.domain.model.SkippedTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,7 +31,7 @@ class ActivityRepository @Inject constructor(
 
     /** Inserts ([DayActivity.id] == 0) or updates. Returns the id. */
     suspend fun save(activity: DayActivity): Long {
-        val previous = if (activity.id == 0L) null else dao.get(activity.id)
+        val previous = if (activity.id == 0L) null else dao.get(activity.id)?.activity
         val id = if (previous == null) {
             dao.insert(activity.copy(id = 0, createdAtMs = time.now().wallMs).toEntity())
         } else {
@@ -40,8 +43,23 @@ class ActivityRepository @Inject constructor(
         return id
     }
 
+    /** Takes one time off a single day: it leaves that day's line and doesn't notify. */
+    suspend fun skip(id: Long, time: SkippedTime) {
+        if (dao.get(id) == null) return
+        // Past days are never shown again; one day of margin for a trip to the west.
+        dao.deleteSkippedBefore(Instant.ofEpochMilli(this.time.now().wallMs).atZone(this.time.zone()).toLocalDate().toEpochDay() - 1)
+        dao.skip(SkippedTimeEntity(id, time.date.toEpochDay(), time.minuteOfDay))
+        backup.onDataChanged()
+    }
+
+    /** Undoes [skip]. */
+    suspend fun bringBack(id: Long, time: SkippedTime) {
+        dao.bringBack(id, time.date.toEpochDay(), time.minuteOfDay)
+        backup.onDataChanged()
+    }
+
     suspend fun delete(id: Long) {
-        val row = dao.get(id) ?: return
+        val row = dao.get(id)?.activity ?: return
         dao.delete(id)
         images.delete(row.imagePath)
         backup.onDataChanged()

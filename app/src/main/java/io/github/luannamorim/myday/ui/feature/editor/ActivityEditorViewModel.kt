@@ -11,8 +11,11 @@ import io.github.luannamorim.myday.data.images.ImageKind
 import io.github.luannamorim.myday.data.images.ImageStore
 import io.github.luannamorim.myday.data.repository.ActivityRepository
 import io.github.luannamorim.myday.di.ApplicationScope
+import io.github.luannamorim.myday.domain.day.DaySchedule
 import io.github.luannamorim.myday.domain.day.LinkInput
 import io.github.luannamorim.myday.domain.model.DayActivity
+import io.github.luannamorim.myday.domain.model.SkippedTime
+import io.github.luannamorim.myday.domain.model.TimeSlot
 import io.github.luannamorim.myday.ui.navigation.ActivityEditorRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -32,8 +35,8 @@ import javax.inject.Inject
 @Serializable
 data class ActivityForm(
     val name: String = "",
-    val minuteOfDay: Int = 8 * 60,
-    val endMinute: Int? = null,
+    /** In the order they were added; there is always one. */
+    val times: List<TimeSlot> = listOf(TimeSlot(8 * 60)),
     val weekly: Boolean = true,
     val days: Set<DayOfWeek> = DayOfWeek.entries.toSet(),
     val dateEpochDay: Long,
@@ -47,33 +50,55 @@ data class ActivityForm(
     val problems: Set<FormProblem>
         get() = buildSet {
             if (name.isBlank()) add(FormProblem.NAME)
-            if (endMinute == minuteOfDay) add(FormProblem.END)
+            if (times.indices.any { timeProblem(it) != null }) add(FormProblem.TIMES)
             if (weekly && days.isEmpty()) add(FormProblem.DAYS)
             if (!LinkInput.isValid(link)) add(FormProblem.LINK)
         }
 
+    /** What is wrong with one of the [times]; a repeated start is pointed out on the later one. */
+    fun timeProblem(index: Int): TimeProblem? {
+        val time = times[index]
+        return when {
+            time.end == time.start -> TimeProblem.SAME_END
+            times.take(index).any { it.start == time.start } -> TimeProblem.REPEATED
+            else -> null
+        }
+    }
+
+    fun withTime(index: Int, time: TimeSlot) = copy(times = times.toMutableList().also { it[index] = time })
+
+    fun withoutTime(index: Int) = copy(times = times.filterIndexed { i, _ -> i != index })
+
+    /** One more, as long as the last one. */
+    fun plusTimeAt(minute: Int) = copy(times = times + times.last().startingAt(minute))
+
     fun toActivity(id: Long) = DayActivity(
         id = id,
         name = name.trim(),
-        minuteOfDay = minuteOfDay,
+        minuteOfDay = times.minBy { it.start }.start,
         days = if (weekly) days else emptySet(),
         date = if (weekly) null else date,
         description = description.trim().ifEmpty { null },
         link = LinkInput.normalize(link),
         imagePath = imagePath,
         remind = remind,
-        endMinute = endMinute,
+        endMinute = times.minBy { it.start }.end,
+        moreTimes = times.sortedBy { it.start }.drop(1),
     )
 }
 
 /** In the order they appear on the screen. */
-enum class FormProblem { NAME, END, DAYS, LINK }
+enum class FormProblem { NAME, TIMES, DAYS, LINK }
+
+enum class TimeProblem { SAME_END, REPEATED }
 
 data class EditorUiState(
     /** Null while an existing activity is being read. */
     val form: ActivityForm? = null,
     val isNew: Boolean = true,
     val today: LocalDate = LocalDate.ofEpochDay(0),
+    /** Its times that are off on a single day, from today on. */
+    val skipped: List<SkippedTime> = emptyList(),
     val changed: Boolean = false,
     /** Grows on every refused save: problems are shown from the first one on. */
     val refusals: Int = 0,
@@ -104,15 +129,35 @@ class ActivityEditorViewModel @Inject constructor(
     private var busy = false
 
     init {
+        if (route.activityId != null) {
+            viewModelScope.launch {
+                repository.activities.collect { all ->
+                    val activity = all.firstOrNull { it.id == route.activityId }
+                    val starts = activity?.times.orEmpty().map { it.start }
+                    val skipped = activity?.skipped.orEmpty().filter { !it.date.isBefore(today) && it.minuteOfDay in starts && DaySchedule.occursOn(activity!!, it.date) }
+                    _state.update { it.copy(skipped = skipped.sortedWith(compareBy({ it.date }, { it.minuteOfDay }))) }
+                }
+            }
+        }
         val draft: ActivityForm? = restore(KEY_FORM)
         when {
             original != null && draft != null -> show(draft)
             route.activityId == null -> open(ActivityForm(dateEpochDay = route.dateEpochDay ?: today.toEpochDay()))
             else -> viewModelScope.launch {
                 val activity = repository.get(route.activityId)
-                if (activity == null) _state.update { it.copy(finished = true) } else open(activity.toForm())
+                if (activity == null) {
+                    _state.update { it.copy(finished = true) }
+                } else {
+                    open(activity.toForm())
+                }
             }
         }
+    }
+
+    /** Undoes "Only today off" right away; it isn't part of what [save] stores. */
+    fun bringBack(time: SkippedTime) {
+        val id = route.activityId ?: return
+        viewModelScope.launch { repository.bringBack(id, time) }
     }
 
     fun edit(change: (ActivityForm) -> ActivityForm) {
@@ -197,8 +242,7 @@ class ActivityEditorViewModel @Inject constructor(
 
     private fun DayActivity.toForm() = ActivityForm(
         name = name,
-        minuteOfDay = minuteOfDay,
-        endMinute = endMinute,
+        times = times,
         weekly = isRepeating,
         days = days.ifEmpty { DayOfWeek.entries.toSet() },
         dateEpochDay = (date ?: today).toEpochDay(),

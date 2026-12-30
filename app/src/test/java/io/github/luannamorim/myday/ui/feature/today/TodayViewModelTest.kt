@@ -1,10 +1,12 @@
 package io.github.luannamorim.myday.ui.feature.today
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.luannamorim.myday.domain.model.TimeSlot
 import io.github.luannamorim.myday.testutil.MainDispatcherRule
 import io.github.luannamorim.myday.testutil.TestEnv
 import io.github.luannamorim.myday.testutil.activity
 import io.github.luannamorim.myday.testutil.awaitUntil
+import java.time.DayOfWeek
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -15,7 +17,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import java.time.DayOfWeek
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [36])
@@ -29,7 +30,7 @@ class TodayViewModelTest {
     fun showsTodayAndTheNextSixDays_eachWithItsOwnActivities() = runBlocking {
         env.repo.save(activity("Acordar", 390))
         env.repo.save(activity("Treino", 420, setOf(DayOfWeek.TUESDAY)))
-        val vm = TodayViewModel(env.repo, env.time)
+        val vm = TodayViewModel(env.repo, env.phrases, env.time)
         assertNull(vm.state.value)
         val state = vm.state.awaitUntil { it != null }!!
         assertEquals((0L..6L).map { env.today.plusDays(it) }, state.days.map { it.date })
@@ -44,7 +45,7 @@ class TodayViewModelTest {
     fun theLineMovesEveryMinute_andToTheNextDayAtMidnight() = runBlocking {
         env.setNow("2026-12-29T23:58:30")
         env.repo.save(activity("Acordar", 390))
-        val vm = TodayViewModel(env.repo, env.time)
+        val vm = TodayViewModel(env.repo, env.phrases, env.time)
         // Subscribed the whole time, like the screen.
         val job = launch(Dispatchers.Unconfined) { vm.state.collect {} }
         vm.state.awaitUntil { it?.days?.get(0)?.nowMinute == 23 * 60 + 58 }
@@ -56,6 +57,36 @@ class TodayViewModelTest {
         val next = vm.state.awaitUntil { it?.today == env.today.plusDays(1) }!!
         assertEquals(0, next.days[0].nowMinute)
         assertEquals(390, next.days[0].next?.minutes)
+        job.cancel()
+    }
+
+    @Test
+    fun skip_takesOffOnlyThatTimeOfTheDay_andCanBeUndone() = runBlocking {
+        env.repo.save(activity("Remédio", 480).copy(moreTimes = listOf(TimeSlot(840))))
+        val vm = TodayViewModel(env.repo, env.phrases, env.time)
+        val job = launch(Dispatchers.Unconfined) { vm.state.collect {} }
+        val state = vm.state.awaitUntil { it != null }!!
+        vm.skip(state.days[0].activities[1], env.today)
+        val skipped = vm.justSkipped.awaitUntil { it != null }!!
+        val after = vm.state.awaitUntil { it!!.days[0].activities.size == 1 }!!
+        assertEquals(480, after.days[0].activities.single().minuteOfDay)
+        assertEquals(2, after.days[1].activities.size)
+        vm.undo(skipped)
+        vm.state.awaitUntil { it!!.days[0].activities.size == 2 }
+        vm.forget(skipped)
+        assertNull(vm.justSkipped.value)
+        job.cancel()
+    }
+
+    @Test
+    fun theLogo_changesThePhrase() = runBlocking {
+        env.phrases.save(0, "a")
+        env.phrases.save(0, "b")
+        val vm = TodayViewModel(env.repo, env.phrases, env.time)
+        val job = launch(Dispatchers.Unconfined) { vm.state.collect {} }
+        assertEquals("a", vm.state.awaitUntil { it != null }!!.phrase?.text)
+        vm.nextPhrase()
+        vm.state.awaitUntil { it?.phrase?.text == "b" }
         job.cancel()
     }
 }

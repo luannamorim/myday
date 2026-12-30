@@ -2,7 +2,7 @@ package io.github.luannamorim.myday.ui.feature.today
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -16,21 +16,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
@@ -70,21 +80,30 @@ internal val PHOTO_HEIGHT = 112.dp
 /** The gap after a card grows with the time until the next one, so free time is visible without wasting the screen. */
 internal fun gapAfter(fromMinute: Int, toMinute: Int): Dp = (12 + (toMinute - fromMinute) * 7 / 60).coerceAtMost(46).dp
 
+/** What can be done with a card: tap to see it, hold for the menu. */
+internal class CardActions(
+    val onOpen: (DayActivity) -> Unit,
+    val onEdit: (DayActivity) -> Unit,
+    val onSkip: (DayActivity) -> Unit,
+    val onOpenLink: (String) -> Unit,
+)
+
 /**
  * Times on the left, the rail, and the cards. The rail is thick while something with an end is going on.
- * Today it is filled up to a green dot at the current time.
- * [onNowPlaced] gets the dot's row position, in px from the top of the list.
+ * Today it is filled up to a green dot at the current time, which moves beside the card of what is going on.
+ * [onNowPlaced] gets where to scroll to so that "now" is seen, in px from the top of the list.
  */
 @Composable
 internal fun DayLineList(
     day: DayLine,
-    onOpen: (Long) -> Unit,
-    onOpenLink: (String) -> Unit,
+    actions: CardActions,
     modifier: Modifier = Modifier,
     is24Hour: Boolean = DateFormat.is24HourFormat(LocalContext.current),
     onNowPlaced: (Int) -> Unit = {},
 ) {
     val timeWidth = rememberTimeWidth()
+    // Without a row for "now", what comes next is told on the row it is about.
+    val next = day.next.takeIf { day.rows.none { it is LineRow.Now } }
     Column(modifier.fillMaxWidth()) {
         day.rows.forEachIndexed { index, row ->
             val following = day.rows.getOrNull(index + 1)
@@ -98,17 +117,22 @@ internal fun DayLineList(
             val isLast = following == null
             when (row) {
                 is LineRow.Now -> NowRow(row, day.next, isFirst, isLast, timeWidth, is24Hour, onNowPlaced)
-                is LineRow.End -> EndRow(row, isLast, gap, timeWidth, is24Hour)
+                is LineRow.End -> EndRow(row, next?.takeIf { it.isEnd && it.activity == row.activity }, isLast, gap, timeWidth, is24Hour)
                 is LineRow.Start -> ActivityRow(
                     row = row,
                     isToday = day.nowMinute != null,
+                    status = when {
+                        next == null -> null
+                        next.isEnd -> if (row.includesEnd && next.activity == row.activity) stringResource(R.string.line_ends_in, Durations.short(next.minutes)) else null
+                        else -> if (row.minute == next.activity.minuteOfDay) stringResource(R.string.line_starts_in, Durations.short(next.minutes)) else null
+                    },
                     isFirst = isFirst,
-                    isLast = isLast,
+                    following = following,
                     gap = gap,
                     timeWidth = timeWidth,
                     is24Hour = is24Hour,
-                    onOpen = { onOpen(row.activity.id) },
-                    onOpenLink = onOpenLink,
+                    actions = actions,
+                    onNowPlaced = onNowPlaced,
                 )
             }
         }
@@ -159,7 +183,7 @@ private fun NowRow(row: LineRow.Now, next: NextUp?, isFirst: Boolean, isLast: Bo
 
 /** "18:00 End: Work", after what happened in between. */
 @Composable
-private fun EndRow(row: LineRow.End, isLast: Boolean, gap: Dp, timeWidth: Dp, is24Hour: Boolean) {
+private fun EndRow(row: LineRow.End, next: NextUp?, isLast: Boolean, gap: Dp, timeWidth: Dp, is24Hour: Boolean) {
     val c = MyDayTheme.colors
     val text = if (row.passed) c.textTertiary else c.textSecondary
     Row(
@@ -184,7 +208,10 @@ private fun EndRow(row: LineRow.End, isLast: Boolean, gap: Dp, timeWidth: Dp, is
     ) {
         TimeText(row.activity.endMinute!!, is24Hour, text, Modifier.width(timeWidth))
         Spacer(Modifier.width(RAIL))
-        RowNote(stringResource(R.string.line_end, row.activity.name), text)
+        RowNote(
+            if (next == null) stringResource(R.string.line_end, row.activity.name) else stringResource(R.string.today_ends_in, next.activity.name, Durations.short(next.minutes)),
+            text,
+        )
     }
 }
 
@@ -192,40 +219,92 @@ private fun EndRow(row: LineRow.End, isLast: Boolean, gap: Dp, timeWidth: Dp, is
 private fun RowNote(text: String, color: Color = MyDayTheme.colors.textSecondary) =
     Text(text, style = MyDayTheme.type.label, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
+/**
+ * Heights along a row, for the times and the bar beside its card. [content] is the row without the gap below it.
+ * The dot never gets closer to another time than one label, so near the start and the end it is a little off.
+ */
+private class RowGeometry(private val row: LineRow.Start, private val following: LineRow?, private val gap: Dp, private val digits: Dp, private val period: Dp) {
+    /** The row's own time. */
+    val start: Dp = CARD_TIME_TOP + digits / 2
+
+    /** From one time to the next one right below it. */
+    private val clear: Dp = digits + period + 2.dp
+
+    /** The end of the row's activity, when the row includes it. */
+    fun end(content: Dp): Dp = content - CARD_TIME_TOP - period - digits / 2
+
+    fun now(content: Dp, progress: Float): Dp {
+        val from = start + clear
+        val to = when {
+            row.includesEnd -> end(content) - clear
+            following == null -> end(content)
+            following is LineRow.End -> content + gap + (END_HEIGHT - digits - period).coerceAtLeast(0.dp) / 2 + digits / 2 - clear
+            else -> content + gap + start - clear
+        }
+        return from + (to - from).coerceAtLeast(0.dp) * progress
+    }
+}
+
 @Composable
 private fun ActivityRow(
     row: LineRow.Start,
     isToday: Boolean,
+    status: String?,
     isFirst: Boolean,
-    isLast: Boolean,
+    following: LineRow?,
     gap: Dp,
     timeWidth: Dp,
     is24Hour: Boolean,
-    onOpen: () -> Unit,
-    onOpenLink: (String) -> Unit,
+    actions: CardActions,
+    onNowPlaced: (Int) -> Unit,
 ) {
     val c = MyDayTheme.colors
     val activity = row.activity
-    val (timeLine, periodLine) = with(LocalDensity.current) { MyDayTheme.type.numeric.lineHeight.toDp() to if (is24Hour) 0.dp else MyDayTheme.type.caption.lineHeight.toDp() }
-    val busyFromHere = row.includesEnd || row.busyAfter
+    val now = row.now
+    val isLast = following == null
+    val density = LocalDensity.current
+    val (digits, period) = with(density) { MyDayTheme.type.numeric.lineHeight.toDp() to if (is24Hour) 0.dp else MyDayTheme.type.caption.lineHeight.toDp() }
+    val geometry = remember(row, following, gap, digits, period) { RowGeometry(row, following, gap, digits, period) }
+    // As tall as the card, or as its times when they need more.
+    val measuresTimes = row.includesEnd || now != null
     Row(
         Modifier
             .fillMaxWidth()
+            .then(
+                if (now == null) {
+                    Modifier
+                } else {
+                    Modifier.onGloballyPositioned {
+                        // The top of the card, unless the dot is far down a tall one.
+                        val dot = with(density) { (geometry.now(it.size.height.toDp() - gap, now.progress) - 220.dp).coerceAtLeast(0.dp).roundToPx() }
+                        onNowPlaced(it.positionInParent().y.toInt() + dot)
+                    }
+                },
+            )
             .drawBehind {
                 val x = (timeWidth + RAIL_CENTER).toPx()
-                val y = (CARD_TIME_TOP + timeLine / 2).toPx()
+                val y = geometry.start.toPx()
                 val clear = 8.dp.toPx()
-                val color = if (row.passed) c.textPrimary else c.outlineStrong
+                val content = size.height.toDp() - gap
+                val busyFromHere = row.includesEnd || row.busyAfter
+                val before = if (row.passed) c.textPrimary else c.outlineStrong
+                val after = if (row.passed && now == null) c.textPrimary else c.outlineStrong
                 // The rail starts at the day's first row and stops at the last one.
-                if (row.busyBefore) busyRail(color, x, 0f, y) else if (!isFirst) rail(color, x, 0f, if (busyFromHere) y else y - clear)
+                if (row.busyBefore) busyRail(before, x, 0f, y) else if (!isFirst) rail(before, x, 0f, if (busyFromHere) y else y - clear)
                 when {
                     row.includesEnd -> {
-                        val end = size.height - (gap + CARD_TIME_TOP + periodLine + timeLine / 2).toPx()
-                        busyRail(color, x, y, end, roundTop = !row.busyBefore, roundBottom = !row.busyAfter)
-                        if (row.busyAfter) busyRail(color, x, end, size.height, roundBottom = isLast) else if (!isLast) rail(color, x, end, size.height)
+                        val end = geometry.end(content).toPx()
+                        busyRail(after, x, y, end, roundTop = !row.busyBefore, roundBottom = !row.busyAfter)
+                        if (row.busyAfter) busyRail(after, x, end, size.height, roundBottom = isLast) else if (!isLast) rail(after, x, end, size.height)
                     }
-                    row.busyAfter -> busyRail(color, x, y, size.height - if (isLast) CARD_TIME_TOP.toPx() else 0f, roundTop = !row.busyBefore, roundBottom = isLast)
-                    !isLast -> rail(color, x, y + clear, size.height)
+                    row.busyAfter -> busyRail(after, x, y, size.height - if (isLast) CARD_TIME_TOP.toPx() else 0f, roundTop = !row.busyBefore, roundBottom = isLast)
+                    !isLast -> rail(after, x, y + clear, size.height)
+                }
+                if (now != null) {
+                    val dot = geometry.now(content, now.progress).toPx()
+                    busyRail(c.textPrimary, x, y, dot, roundTop = !row.busyBefore)
+                    drawCircle(c.background, 12.dp.toPx(), Offset(x, dot))
+                    drawCircle(c.accent, 8.dp.toPx(), Offset(x, dot))
                 }
                 when {
                     // Inside something longer: a small mark on the thick rail.
@@ -236,15 +315,29 @@ private fun ActivityRow(
                 }
             }
             .padding(bottom = gap)
-            // As tall as the card, or as the two times when they need more.
-            .then(if (row.includesEnd) Modifier.height(IntrinsicSize.Min) else Modifier),
+            .then(if (measuresTimes) Modifier.height(IntrinsicSize.Min) else Modifier),
     ) {
-        Column(Modifier.width(timeWidth).then(if (row.includesEnd) Modifier.fillMaxHeight() else Modifier).padding(vertical = CARD_TIME_TOP)) {
-            TimeText(activity.minuteOfDay, is24Hour, if (row.isOver) c.textTertiary else c.textPrimary)
-            if (row.includesEnd) {
-                Spacer(Modifier.heightIn(min = Spacing.xs).weight(1f))
-                val spoken = stringResource(R.string.line_until, Dates.time(activity.endMinute!!, is24Hour))
-                TimeText(activity.endMinute, is24Hour, if (row.isOver) c.textTertiary else c.textSecondary, Modifier.clearAndSetSemantics { contentDescription = spoken })
+        Box(Modifier.width(timeWidth).then(if (measuresTimes) Modifier.fillMaxHeight() else Modifier)) {
+            Column((if (measuresTimes) Modifier.fillMaxHeight() else Modifier).padding(vertical = CARD_TIME_TOP)) {
+                TimeText(activity.minuteOfDay, is24Hour, if (row.isOver) c.textTertiary else c.textPrimary)
+                // Room for the current time between the two.
+                if (measuresTimes) Spacer(Modifier.heightIn(min = if (now == null) Spacing.xs else digits + period + 4.dp).weight(1f))
+                if (row.includesEnd) {
+                    val spoken = stringResource(R.string.line_until, Dates.time(activity.endMinute!!, is24Hour))
+                    TimeText(activity.endMinute, is24Hour, if (row.isOver) c.textTertiary else c.textSecondary, Modifier.clearAndSetSemantics { contentDescription = spoken })
+                }
+            }
+            if (now != null) {
+                TimeText(
+                    now.minute,
+                    is24Hour,
+                    c.accent,
+                    Modifier.layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints.copy(minHeight = 0))
+                        val top = geometry.now(constraints.maxHeight.toDp(), now.progress) - digits / 2
+                        layout(placeable.width, 0) { placeable.place(0, top.roundToPx()) }
+                    }.testTag("now"),
+                )
             }
         }
         Spacer(Modifier.width(RAIL))
@@ -255,12 +348,14 @@ private fun ActivityRow(
         }
         ActivityCard(
             activity = activity,
+            status = status,
             note = listOfNotNull(until, activity.description).joinToString(". ").ifEmpty { null },
+            isToday = isToday,
             isOver = row.isOver,
             isRunning = row.passed && !row.isOver,
-            onOpen = onOpen,
-            onOpenLink = onOpenLink,
-            modifier = Modifier.weight(1f).then(if (row.includesEnd) Modifier.fillMaxHeight() else Modifier),
+            actions = actions,
+            fillHeight = measuresTimes,
+            modifier = Modifier.weight(1f).then(if (measuresTimes) Modifier.fillMaxHeight() else Modifier),
         )
     }
 }
@@ -290,57 +385,95 @@ private fun TimeText(minuteOfDay: Int, is24Hour: Boolean, color: Color, modifier
 @Composable
 private fun ActivityCard(
     activity: DayActivity,
+    status: String?,
     note: String?,
+    isToday: Boolean,
     isOver: Boolean,
     isRunning: Boolean,
-    onOpen: () -> Unit,
-    onOpenLink: (String) -> Unit,
+    actions: CardActions,
+    fillHeight: Boolean,
     modifier: Modifier,
 ) {
     val c = MyDayTheme.colors
-    Surface(
-        onClick = onOpen,
-        modifier = modifier,
-        shape = MyDayShapes.medium,
-        color = c.surface,
-        border = BorderStroke(1.dp, if (isRunning) c.outlineStrong else c.outline),
-    ) {
-        Column {
-            if (activity.imagePath != null) {
-                Box(Modifier.fillMaxWidth().height(PHOTO_HEIGHT)) {
-                    AsyncImage(
-                        model = localImageModel(activity.imagePath),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize().alpha(if (isOver) 0.42f else 1f),
-                    )
+    var showMenu by remember { mutableStateOf(false) }
+    val menuLabel = stringResource(R.string.line_menu)
+    Box(modifier) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
+                .clip(MyDayShapes.medium)
+                .combinedClickable(role = Role.Button, onLongClickLabel = menuLabel, onLongClick = { showMenu = true }, onClick = { actions.onOpen(activity) }),
+            shape = MyDayShapes.medium,
+            color = c.surface,
+            border = BorderStroke(1.dp, if (isRunning) c.outlineStrong else c.outline),
+        ) {
+            Column {
+                if (activity.imagePath != null) {
+                    Box(Modifier.fillMaxWidth().height(PHOTO_HEIGHT)) {
+                        AsyncImage(
+                            model = localImageModel(activity.imagePath),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize().alpha(if (isOver) 0.42f else 1f),
+                        )
+                    }
                 }
-            }
-            Column(Modifier.padding(horizontal = 14.dp).padding(top = 11.dp, bottom = if (activity.link == null) 12.dp else 0.dp)) {
-                Text(activity.name, style = MyDayTheme.type.title, color = if (isOver) c.textSecondary else c.textPrimary)
-                if (note != null) {
-                    Text(
-                        note,
-                        style = MyDayTheme.type.label,
-                        color = if (isOver) c.textTertiary else c.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Column(Modifier.padding(horizontal = 14.dp).padding(top = 11.dp, bottom = if (activity.link == null) 12.dp else 0.dp)) {
+                    Text(activity.name, style = MyDayTheme.type.title, color = if (isOver) c.textSecondary else c.textPrimary)
+                    if (status != null) Text(status, style = MyDayTheme.type.label, color = c.textPrimary)
+                    if (note != null) {
+                        Text(
+                            note,
+                            style = MyDayTheme.type.label,
+                            color = if (isOver) c.textTertiary else c.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-            }
-            if (activity.link != null) {
-                Row(
-                    Modifier
-                        .clickable(role = Role.Button) { onOpenLink(activity.link) }
-                        .heightIn(min = 44.dp)
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Link, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(Spacing.s))
-                    Text(LinkInput.label(activity.link), style = MyDayTheme.type.label, color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (activity.link != null) {
+                    LinkRow(
+                        activity.link,
+                        // Holding the link is holding the card.
+                        Modifier
+                            .combinedClickable(role = Role.Button, onLongClickLabel = menuLabel, onLongClick = { showMenu = true }, onClick = { actions.onOpenLink(activity.link) })
+                            .heightIn(min = 44.dp)
+                            .padding(horizontal = 14.dp),
+                    )
                 }
             }
         }
+        // Opens under the right end of the card.
+        Box(Modifier.align(Alignment.BottomEnd)) {
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+                shape = MyDayShapes.medium,
+                containerColor = c.surfaceRaised,
+                border = BorderStroke(1.dp, c.outlineStrong),
+            ) {
+                CardMenuItem(Icons.Rounded.EventBusy, stringResource(if (isToday) R.string.line_skip_today else R.string.line_skip_day)) { showMenu = false; actions.onSkip(activity) }
+                CardMenuItem(Icons.Rounded.Edit, stringResource(R.string.line_edit)) { showMenu = false; actions.onEdit(activity) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardMenuItem(icon: ImageVector, text: String, onClick: () -> Unit) = DropdownMenuItem(
+    text = { Text(text, style = MyDayTheme.type.bodyStrong, color = MyDayTheme.colors.textPrimary) },
+    leadingIcon = { Icon(icon, contentDescription = null, tint = MyDayTheme.colors.textSecondary, modifier = Modifier.size(20.dp)) },
+    onClick = onClick,
+)
+
+/** The link's site in green; [modifier] makes it clickable. */
+@Composable
+internal fun LinkRow(link: String, modifier: Modifier = Modifier) {
+    val c = MyDayTheme.colors
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Link, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(Spacing.s))
+        Text(LinkInput.label(link), style = MyDayTheme.type.label, color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -12,8 +12,13 @@ import io.github.luannamorim.myday.data.backup.SnapshotMapper
 import io.github.luannamorim.myday.domain.backup.BackupDataV1
 import io.github.luannamorim.myday.domain.backup.DayActivityDto
 import io.github.luannamorim.myday.domain.model.DayActivity
+import io.github.luannamorim.myday.domain.model.SkippedTime
+import io.github.luannamorim.myday.domain.model.TimeSlot
 import io.github.luannamorim.myday.testutil.TestEnv
 import io.github.luannamorim.myday.testutil.activity
+import java.time.DayOfWeek.THURSDAY
+import java.time.DayOfWeek.TUESDAY
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,9 +38,6 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
-import java.time.DayOfWeek.THURSDAY
-import java.time.DayOfWeek.TUESDAY
-import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [36])
@@ -211,5 +213,32 @@ class ReminderPlatformTest {
         withTimeout(5_000) {
             while (!predicate(alarmShadow.scheduledAlarms)) delay(10)
         }
+    }
+
+    @Test
+    fun severalTimes_notifyEachAtItsOwnTime() = runBlocking {
+        val id = stored(weekly.copy(moreTimes = listOf(TimeSlot(18 * 60 + 30))))
+        handler.rescheduleAll()
+        assertEquals(env.ms("2026-12-29T07:00"), alarmFor(id)!!.triggerAtMs)
+        env.setNow("2026-12-29T07:00:01")
+        handler.onAlarm(id, env.ms("2026-12-29T07:00"))
+        assertEquals(env.ms("2026-12-29T18:30"), alarmFor(id)!!.triggerAtMs)
+        env.setNow("2026-12-29T18:30:01")
+        handler.onAlarm(id, env.ms("2026-12-29T18:30"))
+        val text = shadowOf(notificationShadow.allNotifications.last()).contentText.toString()
+        assertTrue(text, text.contains("30") && !text.contains("7:00"))
+        assertEquals(env.ms("2026-12-31T07:00"), alarmFor(id)!!.triggerAtMs)
+    }
+
+    @Test
+    fun takenOffToday_doesNotRing_andUndoingArmsItAgain() = runBlocking {
+        val id = stored(weekly)
+        ReminderSync(env.repo, scheduler, notifications, scope).start()
+        awaitAlarms { alarmFor(id)?.triggerAtMs == env.ms("2026-12-29T07:00") }
+        val today = SkippedTime(env.today, 7 * 60)
+        env.repo.skip(id, today)
+        awaitAlarms { alarmFor(id)?.triggerAtMs == env.ms("2026-12-31T07:00") }
+        env.repo.bringBack(id, today)
+        awaitAlarms { alarmFor(id)?.triggerAtMs == env.ms("2026-12-29T07:00") }
     }
 }

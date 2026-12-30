@@ -139,8 +139,12 @@ private fun ActivityRow(activity: DayActivity, today: LocalDate, over: Boolean, 
             }
             Spacer(Modifier.width(Spacing.m))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(Dates.time(activity.minuteOfDay, is24Hour), style = MyDayTheme.type.numeric, color = c.textPrimary, maxLines = 1)
-                if (activity.endMinute != null) {
+                val times = activity.times
+                // Several times: the starts, and how many more there are.
+                val shown = if (times.size > MAX_TIMES_SHOWN) MAX_TIMES_SHOWN - 1 else times.size
+                times.take(shown).forEach { Text(Dates.time(it.start, is24Hour), style = MyDayTheme.type.numeric, color = c.textPrimary, maxLines = 1) }
+                if (shown < times.size) Text("+${times.size - shown}", style = MyDayTheme.type.numeric, color = c.textSecondary, maxLines = 1)
+                if (times.size == 1 && activity.endMinute != null) {
                     val end = Dates.time(activity.endMinute, is24Hour)
                     val spoken = stringResource(R.string.line_until, end)
                     Text(end, style = MyDayTheme.type.numeric, color = c.textSecondary, maxLines = 1, modifier = Modifier.clearAndSetSemantics { contentDescription = spoken })
@@ -178,3 +182,5 @@ private fun WeekLetters(days: Set<DayOfWeek>) {
         }
     }
 }
+
+private const val MAX_TIMES_SHOWN = 3
