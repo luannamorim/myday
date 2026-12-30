@@ -10,6 +10,17 @@ import kotlinx.serialization.Serializable
 data class BackupDataV1(val activities: List<DayActivityDto> = emptyList()) {
     fun counts(): Map<String, Int> = mapOf("activities" to activities.size)
 
+    /** Refuses values the app could not have written, before anything on the device is replaced. */
+    fun requireValid() {
+        require(activities.map { it.id }.toSet().size == activities.size) { "repeated ids" }
+        activities.forEach { a ->
+            require(a.id > 0 && a.minuteOfDay in 0..1439) { "invalid activity ${a.id}" }
+            require(a.days.all { it in 1..7 }) { "invalid weekday in ${a.id}" }
+            require(a.days.isNotEmpty() || a.dateEpochDay != null) { "activity ${a.id} has no day" }
+            require(a.dateEpochDay == null || a.dateEpochDay in DATE_RANGE) { "invalid date in ${a.id}" }
+        }
+    }
+
     /** Every image path referenced by the data (relative to filesDir). */
     fun referencedImages(): Set<String> = activities.mapNotNull { it.imagePath }.toSet()
 }
@@ -28,3 +39,6 @@ data class DayActivityDto(
     val remind: Boolean = true,
     val createdAtMs: Long = 0,
 )
+
+/** 1970-01-01 to 9999-12-31, in epoch days. */
+private val DATE_RANGE = 0L..2_932_896L

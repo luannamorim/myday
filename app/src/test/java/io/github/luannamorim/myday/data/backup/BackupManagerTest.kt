@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.luannamorim.myday.data.repository.BackupTrigger
 import io.github.luannamorim.myday.domain.backup.BackupDataV1
 import io.github.luannamorim.myday.domain.backup.BackupError
+import io.github.luannamorim.myday.domain.backup.DayActivityDto
 import io.github.luannamorim.myday.domain.backup.KeyDerivation
 import io.github.luannamorim.myday.domain.model.DayActivity
 import io.github.luannamorim.myday.domain.model.ThemeMode
@@ -101,15 +102,33 @@ class BackupManagerTest {
     }
 
     @Test
-    fun restore_otherPassword_requiresPassword_thenStoresThatPassword() = runBlocking {
+    fun restore_onADeviceWithoutPassword_requiresIt_thenStoresIt() = runBlocking {
         val backup = backupBytes() // weak test KDF parameters
-        keyStore.setPassword("nova senha".toCharArray(), TEST_ITERATIONS) // e.g. a new phone with another setup
+        val fresh = testKeyStore()
+        val newPhone = BackupManager(env.context, env.db, env.settings, fresh, images, trigger, env.time, Dispatchers.Unconfined)
+        assertEquals(RestoreResult.PasswordRequired, newPhone.restore(ByteArrayInputStream(backup), null))
+        assertTrue(newPhone.restore(ByteArrayInputStream(backup), "minha senha".toCharArray()) is RestoreResult.Success)
+        // Weak parameters from a file are never adopted: the password is re-derived with the defaults.
+        assertEquals(KeyDerivation.DEFAULT_ITERATIONS, fresh.key()!!.iterations)
+        assertTrue(fresh.unlock("minha senha".toCharArray()))
+    }
+
+    @Test
+    fun restore_withAnotherPassword_keepsTheOneSetOnThisDevice() = runBlocking {
+        val backup = backupBytes()
+        keyStore.setPassword("nova senha".toCharArray(), TEST_ITERATIONS)
+        val mine = keyStore.key()!!
         assertEquals(RestoreResult.PasswordRequired, manager.restore(ByteArrayInputStream(backup), null))
         assertTrue(manager.restore(ByteArrayInputStream(backup), "minha senha".toCharArray()) is RestoreResult.Success)
-        // Weak parameters from a file are never adopted: the password is re-derived with the defaults.
-        val stored = keyStore.key()!!
-        assertEquals(KeyDerivation.DEFAULT_ITERATIONS, stored.iterations)
-        assertTrue(keyStore.unlock("minha senha".toCharArray()))
+        assertArrayEquals(mine.salt, keyStore.key()!!.salt)
+        assertArrayEquals(mine.key, keyStore.key()!!.key)
+    }
+
+    @Test
+    fun restoredLinks_followTheEditorsRule() = runBlocking {
+        val good = DayActivityDto(1, "a", 0, listOf(1), link = "https://example.com/x")
+        SnapshotMapper.replaceAll(env.db, BackupDataV1(listOf(good, good.copy(id = 2, link = "intent://x#Intent;end"), good.copy(id = 3, link = "file:///sdcard/x"))))
+        assertEquals(listOf("https://example.com/x", null, null), env.repo.all().sortedBy { it.id }.map { it.link })
     }
 
     @Test

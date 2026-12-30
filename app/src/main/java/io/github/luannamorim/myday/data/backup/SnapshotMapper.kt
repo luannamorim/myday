@@ -6,6 +6,7 @@ import io.github.luannamorim.myday.data.db.DaysMask
 import io.github.luannamorim.myday.data.db.MyDayDatabase
 import io.github.luannamorim.myday.domain.backup.BackupDataV1
 import io.github.luannamorim.myday.domain.backup.DayActivityDto
+import io.github.luannamorim.myday.domain.day.LinkInput
 import java.time.DayOfWeek
 
 /** Converts the whole database to/from the versioned backup DTOs. */
@@ -29,7 +30,9 @@ object SnapshotMapper {
     private fun DayActivityDto.toEntity(): DayActivityEntity {
         require(minuteOfDay in 0..1439) { "invalid time: $minuteOfDay" }
         return DayActivityEntity(
-            id, name, minuteOfDay, DaysMask.of(days.map { DayOfWeek.of(it) }.toSet()), dateEpochDay, description, link, imagePath, remind, createdAtMs,
+            id, name, minuteOfDay, DaysMask.of(days.map { DayOfWeek.of(it) }.toSet()), dateEpochDay, description,
+            // The same rule as in the editor: a link that can't be opened safely is dropped.
+            link?.let(LinkInput::normalize), imagePath, remind, createdAtMs,
         )
     }
 }

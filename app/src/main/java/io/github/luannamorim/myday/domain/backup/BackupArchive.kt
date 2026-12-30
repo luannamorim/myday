@@ -2,6 +2,7 @@ package io.github.luannamorim.myday.domain.backup
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
 import java.security.DigestInputStream
@@ -32,7 +33,7 @@ data class BackupManifest(
 
 data class ManifestMeta(val appVersionName: String, val appVersionCode: Int, val createdAtMs: Long, val dbSchemaVersion: Int)
 
-data class ArchiveLimits(val maxEntries: Int = 20_000, val maxTotalBytes: Long = 2L * 1024 * 1024 * 1024)
+data class ArchiveLimits(val maxEntries: Int = 20_000, val maxTotalBytes: Long = 2L * 1024 * 1024 * 1024, val maxJsonBytes: Int = 32 * 1024 * 1024)
 
 /** Extracted, verified archive. Images live under [stagingDir]/images/... */
 data class ArchiveContents(val manifest: BackupManifest, val data: BackupDataV1, val settingsJson: String, val stagingDir: File)
@@ -107,8 +108,10 @@ object BackupArchive {
                 if (names.size > limits.maxEntries) throw BackupError.Corrupted("too many entries")
                 if (names.size != names.toSet().size) throw BackupError.Corrupted("duplicate entries")
                 val manifestEntry = zip.getEntry(MANIFEST) ?: throw BackupError.Corrupted("missing manifest")
-                val manifest = zip.getInputStream(manifestEntry).use { json.decodeFromString(BackupManifest.serializer(), it.readBytes().decodeToString()) }
+                val manifest = json.decodeFromString(BackupManifest.serializer(), zip.readBounded(manifestEntry, limits.maxJsonBytes).decodeToString())
                 if (manifest.formatVersion > BackupManifest.FORMAT_VERSION) throw BackupError.UnsupportedVersion(manifest.formatVersion)
+                // Each size is checked first, so the sum can't overflow.
+                if (manifest.entries.size > limits.maxEntries || manifest.entries.any { it.size !in 0..limits.maxTotalBytes }) throw BackupError.Corrupted("invalid size")
                 if (manifest.entries.sumOf { it.size } > limits.maxTotalBytes) throw BackupError.Corrupted("too large")
 
                 val expected = manifest.entries.associateBy { it.path }
@@ -124,14 +127,15 @@ object BackupArchive {
                     val entry = expected.getValue(name)
                     val zipEntry = zip.getEntry(name)
                     when {
-                        name == DATA -> dataBytes = zip.readVerified(zipEntry, entry)
-                        name == SETTINGS -> settingsBytes = zip.readVerified(zipEntry, entry)
+                        name == DATA -> dataBytes = zip.readVerified(zipEntry, entry, limits.maxJsonBytes)
+                        name == SETTINGS -> settingsBytes = zip.readVerified(zipEntry, entry, limits.maxJsonBytes)
                         isSafeImagePath(name) -> zip.extractVerified(zipEntry, entry, File(stagingDir, name), stagingDir)
                         else -> throw BackupError.Corrupted("unexpected entry $name")
                     }
                 }
                 val data = json.decodeFromString(BackupDataV1.serializer(), checkNotNull(dataBytes).decodeToString())
                 if (data.counts() != manifest.counts) throw BackupError.Corrupted("counts do not match manifest")
+                data.requireValid()
                 // Paths stored in the data must stay inside images/ (no traversal into app storage).
                 if (data.referencedImages().any { !isSafeImagePath(it) }) throw BackupError.Corrupted("unsafe image path in data")
                 return ArchiveContents(manifest, data, checkNotNull(settingsBytes).decodeToString(), stagingDir)
@@ -152,8 +156,21 @@ object BackupArchive {
         return parts.size == 3 && parts.all { it.isNotEmpty() && it != "." }
     }
 
-    private fun ZipFile.readVerified(zipEntry: ZipEntry, expected: ManifestEntry): ByteArray {
-        val bytes = getInputStream(zipEntry).use { it.readBytes() }
+    /** Never holds more than [max] bytes, whatever the entry claims or expands to. */
+    private fun ZipFile.readBounded(zipEntry: ZipEntry, max: Int): ByteArray = getInputStream(zipEntry).use { input ->
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (out.size() + n > max) throw BackupError.Corrupted("entry too large: ${zipEntry.name}")
+            out.write(buffer, 0, n)
+        }
+        out.toByteArray()
+    }
+
+    private fun ZipFile.readVerified(zipEntry: ZipEntry, expected: ManifestEntry, max: Int): ByteArray {
+        val bytes = readBounded(zipEntry, max)
         if (bytes.size.toLong() != expected.size || sha256(bytes) != expected.sha256) throw BackupError.Corrupted("hash mismatch: ${expected.path}")
         return bytes
     }

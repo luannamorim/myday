@@ -117,4 +117,28 @@ class BackupArchiveTest {
     fun notAZip_rejected() = assertFails<BackupError.Corrupted> {
         BackupArchive.read(tmp.newFile("junk.zip").apply { writeBytes(Random.nextBytes(1000)) }, staging())
     }
+
+    @Test
+    fun impossibleValues_rejected() {
+        val ok = data.activities[0]
+        listOf(
+            ok.copy(minuteOfDay = 1440),
+            ok.copy(days = listOf(8)),
+            ok.copy(days = emptyList(), dateEpochDay = null),
+            ok.copy(dateEpochDay = Long.MAX_VALUE),
+            ok.copy(id = 2), // repeated
+        ).forEachIndexed { i, bad ->
+            assertFails<BackupError.Corrupted> {
+                val file = tmp.newFile("bad$i.zip")
+                val images = mapOf("images/activities/a.jpg" to image("a$i.jpg"), "images/activities/b.jpg" to image("b$i.jpg"))
+                file.outputStream().use { BackupArchive.write(it, data.copy(activities = listOf(bad, data.activities[1])), "{}", images, meta) }
+                BackupArchive.read(file, staging())
+            }
+        }
+    }
+
+    @Test
+    fun jsonLargerThanTheLimit_rejected_withoutReadingItAll() = assertFails<BackupError.Corrupted> {
+        BackupArchive.read(archive(), staging(), ArchiveLimits(maxJsonBytes = 64))
+    }
 }

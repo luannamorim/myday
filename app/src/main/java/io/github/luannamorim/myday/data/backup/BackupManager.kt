@@ -142,9 +142,10 @@ class BackupManager @Inject constructor(
         val missing = contents.manifest.entries.filter { BackupArchive.isSafeImagePath(it.path) && !images.file(it.path).isFile }
         if (missing.isNotEmpty()) throw BackupError.Corrupted("missing images after restore: ${missing.size}")
 
-        // The password that opened this backup becomes this device's backup password. A file's KDF
+        // On a device without a working password (a new phone), the one that opened this backup becomes the
+        // backup password; one already set is never replaced by a file's. A file's KDF
         // parameters are only adopted when they are at least as strong as ours; otherwise re-derive.
-        if (password != null) {
+        if (password != null && keyStore.state() != KeyState.READY) {
             if (header.iterations >= KeyDerivation.DEFAULT_ITERATIONS) {
                 keyStore.adopt(StoredKey(key, header.salt, header.iterations))
             } else {
