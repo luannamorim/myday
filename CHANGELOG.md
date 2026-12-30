@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 (2026-12-30)
+
+- While something is going on, the green dot moves beside its card from the start to the end, in proportion to the time, and the card tells how much is left. Before, the dot sat below the card, which looked like the end even at the beginning.
+- An activity can happen at several times of the day, each with its own end and reminder ("Add time" when editing).
+- Hold a card to take it off that day only, reminder included, with "Undo". What is off can also be put back when editing the activity.
+- Tapping a card shows its photo, whole description and link. To change it, hold the card and choose "Edit", or use Activities.
+- Phrases: write the ones you like to read. One shows above the line, changes each time you open the app or tap the logo, and only repeats after all the others.
+- The logo takes the place of the + on Today. New activities are added in Activities, or on an empty day.
+- Backups include the phrases and the new times. The ones from 1.0.0 and 1.1.0 can still be restored.
+
 ## 1.1.0 (2026-12-29)
 
 - Activities can have an end time (optional). On the line, busy time is a thick stretch and free time a thin one, with the end written next to it.
