@@ -28,6 +28,7 @@ import io.github.luannamorim.myday.testutil.testKeyStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -145,8 +146,10 @@ class BackupWorkerTest {
     @Test
     fun onDataChanged_marksChanged_andEnqueuesDebounce() = runBlocking {
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
-        val scheduler = BackupScheduler(context, store, CoroutineScope(Dispatchers.Unconfined))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val scheduler = BackupScheduler(context, store, scope)
         scheduler.onDataChanged()
+        scope.coroutineContext.job.children.forEach { it.join() } // DataStore writes on its own thread
         assertTrue(store.current().hasUnsavedChanges)
         val infos = WorkManager.getInstance(context).getWorkInfosForUniqueWork(BackupScheduler.DEBOUNCE).get()
         assertEquals(WorkInfo.State.ENQUEUED, infos.single().state)
