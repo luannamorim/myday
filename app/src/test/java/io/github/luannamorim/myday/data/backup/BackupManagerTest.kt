@@ -46,7 +46,7 @@ class BackupManagerTest {
     @After fun tearDown() = env.close()
 
     private suspend fun populate(photo: String? = null) {
-        env.repo.save(activity("Acordar", 390).copy(description = "Copo de água", imagePath = photo))
+        env.repo.save(activity("Acordar", 390, endMinute = 400).copy(description = "Copo de água", imagePath = photo))
         env.repo.save(activity("Treino", 420, setOf(DayOfWeek.TUESDAY, DayOfWeek.SUNDAY)).copy(link = "https://example.com/treino", remind = false))
         env.repo.save(DayActivity(name = "Dentista", minuteOfDay = 1439, date = env.today.plusDays(2)))
     }

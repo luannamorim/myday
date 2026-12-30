@@ -29,7 +29,7 @@ class ActivityRepositoryTest {
     fun save_keepsEveryField_weeklyAndSingleDate() = runBlocking {
         val weekly = DayActivity(
             name = "Treino", minuteOfDay = 420, days = setOf(DayOfWeek.MONDAY, DayOfWeek.SUNDAY),
-            description = "Peito", link = "https://example.com", imagePath = env.photo(), remind = false,
+            description = "Peito", link = "https://example.com", imagePath = env.photo(), remind = false, endMinute = 490,
         )
         val once = DayActivity(name = "Dentista", minuteOfDay = 0, date = env.today)
         val a = env.repo.save(weekly)

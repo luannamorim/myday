@@ -123,6 +123,9 @@ class BackupArchiveTest {
         val ok = data.activities[0]
         listOf(
             ok.copy(minuteOfDay = 1440),
+            ok.copy(endMinute = 1440),
+            ok.copy(endMinute = -1),
+            ok.copy(endMinute = ok.minuteOfDay),
             ok.copy(days = listOf(8)),
             ok.copy(days = emptyList(), dateEpochDay = null),
             ok.copy(dateEpochDay = Long.MAX_VALUE),
@@ -135,6 +138,12 @@ class BackupArchiveTest {
                 BackupArchive.read(file, staging())
             }
         }
+    }
+
+    @Test
+    fun activityFrom1_0_0_hasNoEnd() {
+        val old = """{"id":1,"name":"Acordar","minuteOfDay":390,"days":[1,2],"dateEpochDay":null,"description":null,"link":null,"imagePath":null,"remind":true,"createdAtMs":5}"""
+        assertEquals(DayActivityDto(1, "Acordar", 390, listOf(1, 2), createdAtMs = 5), BackupArchive.json.decodeFromString<DayActivityDto>(old))
     }
 
     @Test

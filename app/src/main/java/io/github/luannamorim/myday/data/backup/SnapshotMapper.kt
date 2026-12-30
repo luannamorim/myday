@@ -24,7 +24,7 @@ object SnapshotMapper {
     }
 
     private fun DayActivityEntity.toDto() = DayActivityDto(
-        id, name, minuteOfDay, DaysMask.toDays(daysMask).map { it.value }, dateEpochDay, description, link, imagePath, remind, createdAtMs,
+        id, name, minuteOfDay, DaysMask.toDays(daysMask).map { it.value }, dateEpochDay, description, link, imagePath, remind, createdAtMs, endMinute,
     )
 
     private fun DayActivityDto.toEntity(): DayActivityEntity {
@@ -32,7 +32,7 @@ object SnapshotMapper {
         return DayActivityEntity(
             id, name, minuteOfDay, DaysMask.of(days.map { DayOfWeek.of(it) }.toSet()), dateEpochDay, description,
             // The same rule as in the editor: a link that can't be opened safely is dropped.
-            link?.let(LinkInput::normalize), imagePath, remind, createdAtMs,
+            link?.let(LinkInput::normalize), imagePath, remind, createdAtMs, endMinute,
         )
     }
 }

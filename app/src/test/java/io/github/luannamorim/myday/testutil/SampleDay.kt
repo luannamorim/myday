@@ -35,13 +35,13 @@ class SampleDay(private val portuguese: Boolean) {
 
     val activities: List<DayActivity> = listOf(
         DayActivity(1, text("Acordar", "Wake up"), 6 * 60 + 30, EVERY_DAY, description = text("Copo de água antes do café", "A glass of water before coffee"), imagePath = photo("sunrise")),
-        DayActivity(2, text("Treino", "Workout"), 7 * 60, setOf(TUESDAY, THURSDAY, SATURDAY), description = text("Peito e tríceps", "Chest and triceps"), imagePath = photo("gym")),
-        DayActivity(3, text("Trabalho", "Work"), 9 * 60, setOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), description = text("Começar pela tarefa mais difícil", "Hardest task first")),
-        DayActivity(4, text("Almoço", "Lunch"), 12 * 60 + 30, EVERY_DAY, imagePath = photo("lunch")),
+        DayActivity(2, text("Treino", "Workout"), 7 * 60, setOf(TUESDAY, THURSDAY, SATURDAY), description = text("Peito e tríceps", "Chest and triceps"), imagePath = photo("gym"), endMinute = 8 * 60 + 10),
+        DayActivity(3, text("Trabalho", "Work"), 9 * 60, setOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), description = text("Começar pela tarefa mais difícil", "Hardest task first"), endMinute = 17 * 60),
+        DayActivity(4, text("Almoço", "Lunch"), 12 * 60 + 30, EVERY_DAY, imagePath = photo("lunch"), endMinute = 13 * 60 + 30),
         DayActivity(5, text("Reunião do projeto", "Project meeting"), 15 * 60, setOf(TUESDAY), link = "https://meet.example.com/project"),
         DayActivity(6, text("Café e leitura", "Coffee and a book"), 17 * 60 + 30, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), imagePath = photo("coffee")),
-        DayActivity(7, text("Dentista", "Dentist"), 10 * 60, date = today.plusDays(1)),
-        DayActivity(8, text("Dormir", "Sleep"), 22 * 60 + 30, DayOfWeek.entries.toSet(), description = text("Celular longe da cama", "Phone away from the bed")),
+        DayActivity(7, text("Dentista", "Dentist"), 10 * 60, date = today.plusDays(1), endMinute = 11 * 60),
+        DayActivity(8, text("Dormir", "Sleep"), 22 * 60 + 30, DayOfWeek.entries.toSet(), description = text("Celular longe da cama", "Phone away from the bed"), endMinute = 6 * 60 + 30),
     )
 
     companion object {

@@ -55,4 +55,5 @@ class TestEnv(now: String = "2026-12-29T06:45") {
 
 val EVERY_DAY: Set<DayOfWeek> = DayOfWeek.entries.toSet()
 
-fun activity(name: String, minuteOfDay: Int, days: Set<DayOfWeek> = EVERY_DAY, id: Long = 0) = DayActivity(id = id, name = name, minuteOfDay = minuteOfDay, days = days)
+fun activity(name: String, minuteOfDay: Int, days: Set<DayOfWeek> = EVERY_DAY, id: Long = 0, endMinute: Int? = null) =
+    DayActivity(id = id, name = name, minuteOfDay = minuteOfDay, days = days, endMinute = endMinute)

@@ -15,6 +15,7 @@ data class BackupDataV1(val activities: List<DayActivityDto> = emptyList()) {
         require(activities.map { it.id }.toSet().size == activities.size) { "repeated ids" }
         activities.forEach { a ->
             require(a.id > 0 && a.minuteOfDay in 0..1439) { "invalid activity ${a.id}" }
+            require(a.endMinute == null || (a.endMinute in 0..1439 && a.endMinute != a.minuteOfDay)) { "invalid end in ${a.id}" }
             require(a.days.all { it in 1..7 }) { "invalid weekday in ${a.id}" }
             require(a.days.isNotEmpty() || a.dateEpochDay != null) { "activity ${a.id} has no day" }
             require(a.dateEpochDay == null || a.dateEpochDay in DATE_RANGE) { "invalid date in ${a.id}" }
@@ -38,6 +39,8 @@ data class DayActivityDto(
     val imagePath: String? = null,
     val remind: Boolean = true,
     val createdAtMs: Long = 0,
+    /** Since 1.1.0; before [minuteOfDay] = on the next day. */
+    val endMinute: Int? = null,
 )
 
 /** 1970-01-01 to 9999-12-31, in epoch days. */

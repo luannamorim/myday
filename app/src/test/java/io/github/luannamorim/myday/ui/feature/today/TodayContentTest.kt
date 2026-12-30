@@ -81,6 +81,32 @@ class TodayContentTest {
     }
 
     @Test
+    fun whileSomethingIsGoingOn_nowSitsInsideIt_andItsEndComesBelow() {
+        val work = activity("Trabalho", 540, id = 1, endMinute = 1080).copy(description = "Começar cedo")
+        val lunch = activity("Almoço", 750, id = 2, endMinute = 810)
+        show("2026-12-29T10:40", listOf(work, lunch))
+        compose.onNodeWithText("Até 18:00. Começar cedo").assertIsDisplayed()
+        compose.onNodeWithText("Almoço em 1 h 50 min").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Até 13:30").assertIsDisplayed()
+        assertTrue(textTop("Trabalho") < top("now") && top("now") < textTop("Almoço") && textTop("Almoço") < textTop("Fim: Trabalho"))
+
+        state = stateAt("2026-12-29T14:00", listOf(work, lunch))
+        compose.onNodeWithText("Trabalho termina em 4 h").assertIsDisplayed()
+        assertTrue(textTop("Almoço") < top("now") && top("now") < textTop("Fim: Trabalho"))
+    }
+
+    @Test
+    fun pastMidnight_saysOfWhichDayTheEndIs() {
+        show("2026-12-29T23:00", listOf(activity("Dormir", 1350, id = 1, endMinute = 390)))
+        compose.onNodeWithText("Até 06:30 de amanhã").assertIsDisplayed()
+        compose.onNodeWithText("Nada mais marcado para hoje").assertIsDisplayed()
+        compose.onNodeWithTag("end").assertDoesNotExist()
+        compose.onNodeWithTag("days").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Até 06:30 do dia seguinte").assertIsDisplayed()
+    }
+
+    @Test
     fun swipingSideways_opensTheNextDay_whichHasNoNow_andAddsOnThatDate() {
         show("2026-12-29T06:45", simple)
         compose.onNodeWithTag("days").performTouchInput { swipeLeft() }

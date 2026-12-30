@@ -85,23 +85,24 @@ class ActivityEditorViewModelTest {
     @Test
     fun problems_areShownOnlyAfterARefusedSave_andGoAwayWhenFixed() = runBlocking {
         val vm = editor()
-        vm.edit { it.copy(days = emptySet(), link = "javascript:alert(1)") }
+        vm.edit { it.copy(days = emptySet(), endMinute = it.minuteOfDay, link = "javascript:alert(1)") }
         assertTrue(vm.state.value.problems.isEmpty())
         vm.save()
         assertEquals(FormProblem.entries.toSet(), vm.state.value.problems)
         assertTrue(env.repo.all().isEmpty())
 
-        vm.edit { it.copy(name = "Ler", days = setOf(DayOfWeek.MONDAY)) }
+        vm.edit { it.copy(name = "Ler", days = setOf(DayOfWeek.MONDAY), endMinute = it.minuteOfDay - 1) }
         assertEquals(setOf(FormProblem.LINK), vm.state.value.problems)
         vm.edit { it.copy(link = "") }
         vm.save()
         vm.state.awaitUntil { it.finished }
         assertEquals("Ler", env.repo.all().single().name)
+        assertTrue(env.repo.all().single().endsNextDay)
     }
 
     @Test
     fun edit_loadsEveryField_andSavingUnchangedKeepsIt() = runBlocking {
-        val original = activity("Treino", 420, setOf(DayOfWeek.TUESDAY)).copy(description = "Peito", link = "https://example.com", imagePath = env.photo(), remind = false)
+        val original = activity("Treino", 420, setOf(DayOfWeek.TUESDAY), endMinute = 490).copy(description = "Peito", link = "https://example.com", imagePath = env.photo(), remind = false)
         val id = env.repo.save(original)
         val before = env.repo.get(id)
         val vm = editor(ActivityEditorRoute(activityId = id))
@@ -112,6 +113,18 @@ class ActivityEditorViewModelTest {
         assertEquals(before, env.repo.get(id))
         vm.leave()
         assertTrue(env.images.file(before!!.imagePath!!).exists())
+    }
+
+    @Test
+    fun end_canBeRemoved() = runBlocking {
+        val id = env.repo.save(activity("Treino", 420, endMinute = 490))
+        val vm = editor(ActivityEditorRoute(activityId = id))
+        assertEquals(490, vm.form.endMinute)
+        vm.edit { it.copy(endMinute = null) }
+        assertTrue(vm.state.value.changed)
+        vm.save()
+        vm.state.awaitUntil { it.finished }
+        assertNull(env.repo.get(id)!!.endMinute)
     }
 
     @Test

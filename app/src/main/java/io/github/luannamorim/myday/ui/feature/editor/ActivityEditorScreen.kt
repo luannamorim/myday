@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,9 +39,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -62,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -74,6 +78,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.luannamorim.myday.R
 import io.github.luannamorim.myday.core.format.Dates
+import io.github.luannamorim.myday.core.format.Durations
+import io.github.luannamorim.myday.domain.model.DayActivity
 import io.github.luannamorim.myday.ui.common.localImageModel
 import io.github.luannamorim.myday.ui.common.rememberPhotoSource
 import io.github.luannamorim.myday.ui.common.weeklyText
@@ -189,6 +195,7 @@ fun ActivityEditorContent(
 private fun FormFields(form: ActivityForm, state: EditorUiState, onEdit: ((ActivityForm) -> ActivityForm) -> Unit, is24Hour: Boolean) {
     val c = MyDayTheme.colors
     var pickingTime by rememberSaveable { mutableStateOf(false) }
+    var pickingEnd by rememberSaveable { mutableStateOf(false) }
     var pickingDate by rememberSaveable { mutableStateOf(false) }
     val places = remember { FormProblem.entries.associateWith { BringIntoViewRequester() } }
     // A refused save shows the first problem, even when it is scrolled away.
@@ -207,22 +214,15 @@ private fun FormFields(form: ActivityForm, state: EditorUiState, onEdit: ((Activ
         imeAction = ImeAction.Done,
     )
 
-    Column {
-        FieldLabel(stringResource(R.string.editor_time))
-        val (digits, period) = Dates.timeParts(form.minuteOfDay, is24Hour)
-        Row(
-            Modifier
-                .clip(MyDayShapes.small)
-                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.editor_time)) { pickingTime = true }
-                .heightIn(min = 56.dp)
-                .padding(end = Spacing.m)
-                .testTag("time"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(digits, style = MyDayTheme.type.numericHero, color = c.textPrimary)
-            if (period != null) Text(period, style = MyDayTheme.type.title, color = c.textSecondary, modifier = Modifier.padding(start = Spacing.s))
-        }
-    }
+    TimeFields(
+        form = form,
+        endRefused = FormProblem.END in state.problems,
+        is24Hour = is24Hour,
+        onStart = { pickingTime = true },
+        onEnd = { pickingEnd = true },
+        onRemoveEnd = { onEdit { it.copy(endMinute = null) } },
+        modifier = Modifier.bringIntoViewRequester(places.getValue(FormProblem.END)),
+    )
 
     Column(Modifier.bringIntoViewRequester(places.getValue(FormProblem.DAYS))) {
         FieldLabel(stringResource(R.string.editor_when))
@@ -267,6 +267,11 @@ private fun FormFields(form: ActivityForm, state: EditorUiState, onEdit: ((Activ
     if (pickingTime) {
         TimeDialog(form.minuteOfDay, is24Hour, onConfirm = { minute -> onEdit { it.copy(minuteOfDay = minute) }; pickingTime = false }, onDismiss = { pickingTime = false })
     }
+    if (pickingEnd) {
+        // Without an end yet, the picker opens one hour after the start.
+        val initial = form.endMinute ?: ((form.minuteOfDay + 60) % DayActivity.MINUTES_PER_DAY)
+        TimeDialog(initial, is24Hour, onConfirm = { minute -> onEdit { it.copy(endMinute = minute) }; pickingEnd = false }, onDismiss = { pickingEnd = false })
+    }
     if (pickingDate) {
         MyDayDatePickerDialog(
             date = form.date,
@@ -274,6 +279,68 @@ private fun FormFields(form: ActivityForm, state: EditorUiState, onEdit: ((Activ
             onDismiss = { pickingDate = false },
             minDate = state.today,
         )
+    }
+}
+
+/** Start and, if the user wants one, end, with how long that is. */
+@Composable
+private fun TimeFields(
+    form: ActivityForm,
+    endRefused: Boolean,
+    is24Hour: Boolean,
+    onStart: () -> Unit,
+    onEnd: () -> Unit,
+    onRemoveEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = MyDayTheme.colors
+    Column(modifier) {
+        // Side by side; the end goes below when the font is too large for that.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            BigTime(stringResource(R.string.editor_start), form.minuteOfDay, is24Hour, onStart, Modifier.testTag("start"))
+            Row(verticalAlignment = Alignment.Bottom) {
+                BigTime(stringResource(R.string.editor_end), form.endMinute, is24Hour, onEnd, Modifier.testTag("end"))
+                if (form.endMinute != null) {
+                    IconButton(onClick = onRemoveEnd, modifier = Modifier.padding(bottom = 4.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.editor_end_remove), tint = c.textSecondary)
+                    }
+                }
+            }
+        }
+        if (form.endMinute != null) {
+            val activity = form.toActivity(0)
+            Text(
+                when {
+                    form.endMinute == form.minuteOfDay -> stringResource(R.string.editor_end_same)
+                    activity.endsNextDay -> stringResource(R.string.editor_lasts_overnight, Durations.short(activity.duration))
+                    else -> stringResource(R.string.editor_lasts, Durations.short(activity.duration))
+                },
+                style = MyDayTheme.type.label,
+                color = if (endRefused) c.danger else c.textSecondary,
+            )
+        }
+    }
+}
+
+/** A label over the time in large digits, "--:--" when there is none; opens the picker. */
+@Composable
+private fun BigTime(label: String, minuteOfDay: Int?, is24Hour: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val c = MyDayTheme.colors
+    val (digits, period) = if (minuteOfDay == null) "--:--" to null else Dates.timeParts(minuteOfDay, is24Hour)
+    Column(modifier.clip(MyDayShapes.small).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(end = Spacing.s)) {
+        FieldLabel(label)
+        Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                digits,
+                style = MyDayTheme.type.numericHero,
+                color = if (minuteOfDay == null) c.textTertiary else c.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                // Dashes say nothing when read aloud.
+                modifier = if (minuteOfDay == null) Modifier.clearAndSetSemantics { } else Modifier,
+            )
+            if (period != null) Text(period, style = MyDayTheme.type.title, color = c.textSecondary, modifier = Modifier.padding(start = Spacing.xs))
+        }
     }
 }
 

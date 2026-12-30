@@ -138,7 +138,14 @@ private fun ActivityRow(activity: DayActivity, today: LocalDate, over: Boolean, 
                 }
             }
             Spacer(Modifier.width(Spacing.m))
-            Text(Dates.time(activity.minuteOfDay, is24Hour), style = MyDayTheme.type.numeric, color = c.textPrimary, maxLines = 1)
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(Dates.time(activity.minuteOfDay, is24Hour), style = MyDayTheme.type.numeric, color = c.textPrimary, maxLines = 1)
+                if (activity.endMinute != null) {
+                    val end = Dates.time(activity.endMinute, is24Hour)
+                    val spoken = stringResource(R.string.line_until, end)
+                    Text(end, style = MyDayTheme.type.numeric, color = c.textSecondary, maxLines = 1, modifier = Modifier.clearAndSetSemantics { contentDescription = spoken })
+                }
+            }
         }
     }
 }

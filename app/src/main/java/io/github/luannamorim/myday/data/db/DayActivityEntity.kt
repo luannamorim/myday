@@ -19,6 +19,8 @@ data class DayActivityEntity(
     val imagePath: String?,
     val remind: Boolean,
     val createdAtMs: Long,
+    /** Since schema 2. */
+    val endMinute: Int? = null,
 )
 
 object DaysMask {
@@ -29,10 +31,10 @@ object DaysMask {
 
 fun DayActivityEntity.toModel() = DayActivity(
     id = id, name = name, minuteOfDay = minuteOfDay, days = DaysMask.toDays(daysMask), date = dateEpochDay?.let(LocalDate::ofEpochDay),
-    description = description, link = link, imagePath = imagePath, remind = remind, createdAtMs = createdAtMs,
+    description = description, link = link, imagePath = imagePath, remind = remind, createdAtMs = createdAtMs, endMinute = endMinute,
 )
 
 fun DayActivity.toEntity() = DayActivityEntity(
     id = id, name = name, minuteOfDay = minuteOfDay, daysMask = DaysMask.of(days), dateEpochDay = date?.toEpochDay(),
-    description = description, link = link, imagePath = imagePath, remind = remind, createdAtMs = createdAtMs,
+    description = description, link = link, imagePath = imagePath, remind = remind, createdAtMs = createdAtMs, endMinute = endMinute,
 )

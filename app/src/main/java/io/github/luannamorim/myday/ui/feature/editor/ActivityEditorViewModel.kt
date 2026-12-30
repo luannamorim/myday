@@ -33,6 +33,7 @@ import javax.inject.Inject
 data class ActivityForm(
     val name: String = "",
     val minuteOfDay: Int = 8 * 60,
+    val endMinute: Int? = null,
     val weekly: Boolean = true,
     val days: Set<DayOfWeek> = DayOfWeek.entries.toSet(),
     val dateEpochDay: Long,
@@ -46,6 +47,7 @@ data class ActivityForm(
     val problems: Set<FormProblem>
         get() = buildSet {
             if (name.isBlank()) add(FormProblem.NAME)
+            if (endMinute == minuteOfDay) add(FormProblem.END)
             if (weekly && days.isEmpty()) add(FormProblem.DAYS)
             if (!LinkInput.isValid(link)) add(FormProblem.LINK)
         }
@@ -60,10 +62,12 @@ data class ActivityForm(
         link = LinkInput.normalize(link),
         imagePath = imagePath,
         remind = remind,
+        endMinute = endMinute,
     )
 }
 
-enum class FormProblem { NAME, DAYS, LINK }
+/** In the order they appear on the screen. */
+enum class FormProblem { NAME, END, DAYS, LINK }
 
 data class EditorUiState(
     /** Null while an existing activity is being read. */
@@ -194,6 +198,7 @@ class ActivityEditorViewModel @Inject constructor(
     private fun DayActivity.toForm() = ActivityForm(
         name = name,
         minuteOfDay = minuteOfDay,
+        endMinute = endMinute,
         weekly = isRepeating,
         days = days.ifEmpty { DayOfWeek.entries.toSet() },
         dateEpochDay = (date ?: today).toEpochDay(),

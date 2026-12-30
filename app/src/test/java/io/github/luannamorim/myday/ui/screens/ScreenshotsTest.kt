@@ -57,6 +57,17 @@ class ScreenshotsTest {
 
     @Test fun today_morning() = line(SampleDay(true), "06:45").let { s -> compose.snapBothThemes("today_morning") { Today(s) } }
 
+    @Test fun today_working() = line(SampleDay(true), "10:40").let { s -> compose.snapBothThemes("today_working") { Today(s) } }
+
+    /** The whole day at once, with now inside the work block. */
+    @Test
+    @Config(qualifiers = "pt-rBR-$PHONE_TALL")
+    fun today_whole() = line(SampleDay(true), "13:00").let { s -> compose.snapBothThemes("today_whole") { Today(s) } }
+
+    @Test
+    @Config(qualifiers = "pt-rBR-$PHONE_TALL")
+    fun today_night() = line(SampleDay(true), "23:10").let { s -> compose.snapBothThemes("today_night") { Today(s) } }
+
     @Test fun today_evening() = line(SampleDay(true), "17:45").let { s -> compose.snapBothThemes("today_evening") { Today(s) } }
 
     @Test fun next_day() = line(SampleDay(true), "06:45").let { s -> compose.snapBothThemes("next_day") { Today(s, page = 1) } }
@@ -80,7 +91,7 @@ class ScreenshotsTest {
     /** English, for the README. */
     @Test
     @Config(qualifiers = "+en-rUS")
-    fun readme_today() = line(SampleDay(false), "06:45").let { s -> compose.snapBothThemes("readme_today") { Today(s) } }
+    fun readme_today() = line(SampleDay(false), "10:40").let { s -> compose.snapBothThemes("readme_today") { Today(s) } }
 
     @Test
     @Config(qualifiers = "+en-rUS")
@@ -96,7 +107,7 @@ class ScreenshotsTest {
     @Config(qualifiers = "+en-rUS")
     fun readme_editor() = SampleDay(false).let { sample ->
         val form = ActivityForm(
-            name = "Workout", minuteOfDay = 420, days = setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY), dateEpochDay = sample.today.toEpochDay(),
+            name = "Workout", minuteOfDay = 420, endMinute = 490, days = setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY), dateEpochDay = sample.today.toEpochDay(),
             description = "Chest and triceps", imagePath = sample.activities[1].imagePath,
         )
         compose.snapBothThemes("readme_editor") { Editor(EditorUiState(form, isNew = false, today = sample.today), is24Hour = false) }
@@ -124,7 +135,7 @@ class ScreenshotsTest {
     @Config(qualifiers = "pt-rBR-$PHONE_TALL")
     fun editor_edit() = SampleDay(true).let { sample ->
         val form = ActivityForm(
-            name = "Treino", minuteOfDay = 420, days = setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY), dateEpochDay = sample.today.toEpochDay(),
+            name = "Treino", minuteOfDay = 420, endMinute = 490, days = setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY), dateEpochDay = sample.today.toEpochDay(),
             description = "Peito e tríceps", imagePath = sample.activities[1].imagePath,
         )
         compose.snapBothThemes("editor_edit") { Editor(EditorUiState(form, isNew = false, today = sample.today)) }
@@ -133,8 +144,18 @@ class ScreenshotsTest {
     @Test
     @Config(qualifiers = "w360dp-h1300dp-xhdpi")
     fun editor_problems() = SampleDay(false).let { sample ->
-        val form = ActivityForm(minuteOfDay = 13 * 60 + 5, days = emptySet(), link = "not a link", dateEpochDay = sample.today.toEpochDay())
+        val form = ActivityForm(minuteOfDay = 13 * 60 + 5, endMinute = 13 * 60 + 5, days = emptySet(), link = "not a link", dateEpochDay = sample.today.toEpochDay())
         compose.snapBothThemes("editor_problems") { Editor(EditorUiState(form, today = sample.today, refusals = 1, photoFailed = true), is24Hour = false) }
+    }
+
+    /** Narrow phone with the largest font: the end goes below the start. */
+    @Test
+    @Config(qualifiers = "pt-rBR-w320dp-h1200dp-xhdpi")
+    fun editor_largeFont() = SampleDay(true).let { sample ->
+        val form = ActivityForm(name = "Dormir", minuteOfDay = 1350, endMinute = 390, dateEpochDay = sample.today.toEpochDay())
+        compose.snapBothThemes("editor_large_font") {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) { Editor(EditorUiState(form, today = sample.today), is24Hour = false) }
+        }
     }
 
     @Test

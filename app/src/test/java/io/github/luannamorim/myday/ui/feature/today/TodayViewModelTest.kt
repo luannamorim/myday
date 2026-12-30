@@ -34,8 +34,8 @@ class TodayViewModelTest {
         val state = vm.state.awaitUntil { it != null }!!
         assertEquals((0L..6L).map { env.today.plusDays(it) }, state.days.map { it.date })
         assertEquals(listOf("Acordar", "Treino"), state.days[0].activities.map { it.name })
-        assertEquals("Treino", state.days[0].next?.name)
-        assertEquals(15, state.days[0].minutesToNext)
+        assertEquals("Treino", state.days[0].next?.activity?.name)
+        assertEquals(15, state.days[0].next?.minutes)
         assertEquals(listOf("Acordar"), state.days[1].activities.map { it.name })
         assertNull(state.days[1].nowMinute)
     }
@@ -55,7 +55,7 @@ class TodayViewModelTest {
         main.dispatcher.scheduler.advanceTimeBy(60_001)
         val next = vm.state.awaitUntil { it?.today == env.today.plusDays(1) }!!
         assertEquals(0, next.days[0].nowMinute)
-        assertEquals(0, next.days[0].startedCount)
+        assertEquals(390, next.days[0].next?.minutes)
         job.cancel()
     }
 }
