@@ -1,0 +1,393 @@
+package io.github.luannamorim.myday.ui.feature.editor
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import io.github.luannamorim.myday.R
+import io.github.luannamorim.myday.core.format.Dates
+import io.github.luannamorim.myday.ui.common.localImageModel
+import io.github.luannamorim.myday.ui.common.rememberPhotoSource
+import io.github.luannamorim.myday.ui.common.weeklyText
+import io.github.luannamorim.myday.ui.components.ConfirmDialog
+import io.github.luannamorim.myday.ui.components.ContentMaxWidth
+import io.github.luannamorim.myday.ui.components.MyDayChip
+import io.github.luannamorim.myday.ui.components.MyDayDatePickerDialog
+import io.github.luannamorim.myday.ui.components.MyDayTextField
+import io.github.luannamorim.myday.ui.components.MyDayTopBar
+import io.github.luannamorim.myday.ui.components.PrimaryButton
+import io.github.luannamorim.myday.ui.components.SecondaryButton
+import io.github.luannamorim.myday.ui.components.TimeDialog
+import io.github.luannamorim.myday.ui.theme.MyDayShapes
+import io.github.luannamorim.myday.ui.theme.MyDayTheme
+import io.github.luannamorim.myday.ui.theme.Spacing
+import java.time.DayOfWeek
+
+@Composable
+fun ActivityEditorScreen(onClose: () -> Unit, viewModel: ActivityEditorViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val close by rememberUpdatedState(onClose)
+    LaunchedEffect(state.finished) { if (state.finished) close() }
+
+    val photos = rememberPhotoSource(viewModel::setPhoto)
+    // Whatever the answer, the activity is saved; Activities warns when notifications are off.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.save() }
+    ActivityEditorContent(
+        state = state,
+        onEdit = viewModel::edit,
+        onChoosePhoto = photos::choose,
+        onRemovePhoto = viewModel::removePhoto,
+        onSave = {
+            if (viewModel.validate()) {
+                val ask = state.form?.remind == true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                if (ask) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else viewModel.save()
+            }
+        },
+        onDelete = viewModel::delete,
+        onClose = onClose,
+    )
+}
+
+@Composable
+fun ActivityEditorContent(
+    state: EditorUiState,
+    onEdit: ((ActivityForm) -> ActivityForm) -> Unit,
+    onChoosePhoto: () -> Unit,
+    onRemovePhoto: () -> Unit,
+    onSave: () -> Unit,
+    onDelete: () -> Unit,
+    onClose: () -> Unit,
+    is24Hour: Boolean = DateFormat.is24HourFormat(LocalContext.current),
+) {
+    val c = MyDayTheme.colors
+    var discarding by rememberSaveable { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    val leave = { if (state.changed && !state.finished) discarding = true else onClose() }
+    BackHandler(enabled = state.changed && !state.finished) { discarding = true }
+
+    Scaffold(
+        containerColor = c.background,
+        topBar = { MyDayTopBar(stringResource(if (state.isNew) R.string.activity_new else R.string.activity_edit), onBack = leave) },
+        bottomBar = { SaveBar(enabled = state.form != null && !state.importing, onSave = onSave) },
+    ) { padding ->
+        val form = state.form ?: return@Scaffold
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(
+                Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(horizontal = Spacing.screen).padding(top = Spacing.s, bottom = Spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(Spacing.l),
+            ) {
+                PhotoField(form.imagePath, state.importing, state.photoFailed, onChoosePhoto, onRemovePhoto)
+                FormFields(form, state, onEdit, is24Hour)
+                if (!state.isNew) {
+                    SecondaryButton(
+                        stringResource(R.string.editor_delete),
+                        onClick = { deleting = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        contentColor = c.danger,
+                    )
+                }
+            }
+        }
+    }
+
+    if (discarding) {
+        ConfirmDialog(
+            title = stringResource(R.string.editor_discard_title),
+            message = stringResource(R.string.editor_discard_message),
+            confirmText = stringResource(R.string.action_discard),
+            onConfirm = { discarding = false; onClose() },
+            onDismiss = { discarding = false },
+            destructive = true,
+        )
+    }
+    if (deleting) {
+        ConfirmDialog(
+            title = stringResource(R.string.editor_delete_title),
+            message = stringResource(R.string.editor_delete_message),
+            confirmText = stringResource(R.string.action_delete),
+            onConfirm = { deleting = false; onDelete() },
+            onDismiss = { deleting = false },
+            destructive = true,
+        )
+    }
+}
+
+@Composable
+private fun FormFields(form: ActivityForm, state: EditorUiState, onEdit: ((ActivityForm) -> ActivityForm) -> Unit, is24Hour: Boolean) {
+    val c = MyDayTheme.colors
+    var pickingTime by rememberSaveable { mutableStateOf(false) }
+    var pickingDate by rememberSaveable { mutableStateOf(false) }
+    val places = remember { FormProblem.entries.associateWith { BringIntoViewRequester() } }
+    // A refused save shows the first problem, even when it is scrolled away.
+    LaunchedEffect(state.refusals) {
+        if (state.refusals > 0) FormProblem.entries.firstOrNull { it in state.problems }?.let { places.getValue(it).bringIntoView() }
+    }
+
+    MyDayTextField(
+        value = form.name,
+        onValueChange = { text -> onEdit { it.copy(name = text.take(MAX_NAME)) } },
+        label = stringResource(R.string.editor_name),
+        modifier = Modifier.bringIntoViewRequester(places.getValue(FormProblem.NAME)),
+        placeholder = stringResource(R.string.editor_name_hint),
+        isError = FormProblem.NAME in state.problems,
+        supportingText = if (FormProblem.NAME in state.problems) stringResource(R.string.editor_name_required) else null,
+        imeAction = ImeAction.Done,
+    )
+
+    Column {
+        FieldLabel(stringResource(R.string.editor_time))
+        val (digits, period) = Dates.timeParts(form.minuteOfDay, is24Hour)
+        Row(
+            Modifier
+                .clip(MyDayShapes.small)
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.editor_time)) { pickingTime = true }
+                .heightIn(min = 56.dp)
+                .padding(end = Spacing.m)
+                .testTag("time"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(digits, style = MyDayTheme.type.numericHero, color = c.textPrimary)
+            if (period != null) Text(period, style = MyDayTheme.type.title, color = c.textSecondary, modifier = Modifier.padding(start = Spacing.s))
+        }
+    }
+
+    Column(Modifier.bringIntoViewRequester(places.getValue(FormProblem.DAYS))) {
+        FieldLabel(stringResource(R.string.editor_when))
+        Row(Modifier.padding(top = Spacing.s, bottom = Spacing.m), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            MyDayChip(stringResource(R.string.editor_weekly), selected = form.weekly, onClick = { onEdit { it.copy(weekly = true) } })
+            MyDayChip(stringResource(R.string.editor_once), selected = !form.weekly, onClick = { onEdit { it.copy(weekly = false) } })
+        }
+        if (form.weekly) {
+            DayToggles(form.days, onToggle = { day -> onEdit { it.copy(days = if (day in it.days) it.days - day else it.days + day) } })
+            Text(
+                weeklyText(form.days),
+                style = MyDayTheme.type.label,
+                color = if (FormProblem.DAYS in state.problems) c.danger else c.textSecondary,
+                modifier = Modifier.padding(top = Spacing.xs),
+            )
+        } else {
+            SecondaryButton(Dates.long(form.date), onClick = { pickingDate = true }, icon = Icons.Rounded.CalendarMonth)
+        }
+    }
+
+    MyDayTextField(
+        value = form.description,
+        onValueChange = { text -> onEdit { it.copy(description = text.take(MAX_DESCRIPTION)) } },
+        label = stringResource(R.string.editor_description),
+        singleLine = false,
+        minLines = 2,
+    )
+    MyDayTextField(
+        value = form.link,
+        onValueChange = { text -> onEdit { it.copy(link = text) } },
+        label = stringResource(R.string.editor_link),
+        modifier = Modifier.bringIntoViewRequester(places.getValue(FormProblem.LINK)),
+        placeholder = "https://",
+        isError = FormProblem.LINK in state.problems,
+        supportingText = if (FormProblem.LINK in state.problems) stringResource(R.string.editor_link_invalid) else null,
+        keyboardType = KeyboardType.Uri,
+        capitalization = KeyboardCapitalization.None,
+        imeAction = ImeAction.Done,
+    )
+    NotifyRow(form, is24Hour, onChange = { on -> onEdit { it.copy(remind = on) } })
+
+    if (pickingTime) {
+        TimeDialog(form.minuteOfDay, is24Hour, onConfirm = { minute -> onEdit { it.copy(minuteOfDay = minute) }; pickingTime = false }, onDismiss = { pickingTime = false })
+    }
+    if (pickingDate) {
+        MyDayDatePickerDialog(
+            date = form.date,
+            onDate = { date -> onEdit { it.copy(dateEpochDay = date.toEpochDay()) }; pickingDate = false },
+            onDismiss = { pickingDate = false },
+            minDate = state.today,
+        )
+    }
+}
+
+@Composable
+private fun FieldLabel(text: String) = Text(text, style = MyDayTheme.type.label, color = MyDayTheme.colors.textSecondary)
+
+/** Seven round toggles, Monday to Sunday. */
+@Composable
+private fun DayToggles(days: Set<DayOfWeek>, onToggle: (DayOfWeek) -> Unit) {
+    val c = MyDayTheme.colors
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        DayOfWeek.entries.forEach { day ->
+            val on = day in days
+            val spoken = Dates.weekday(day)
+            // The whole cell reacts, not only the circle.
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .toggleable(value = on, interactionSource = null, indication = null, role = Role.Checkbox) { onToggle(day) }
+                    .semantics(mergeDescendants = true) { contentDescription = spoken },
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = if (on) c.accent else c.surface,
+                    contentColor = if (on) c.onAccent else c.textSecondary,
+                    border = BorderStroke(1.dp, if (on) c.accent else c.outlineStrong),
+                ) {
+                    Box(contentAlignment = Alignment.Center) { Text(Dates.weekdayNarrow(day), style = MyDayTheme.type.label) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotifyRow(form: ActivityForm, is24Hour: Boolean, onChange: (Boolean) -> Unit) {
+    val c = MyDayTheme.colors
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = form.remind, role = Role.Switch, onValueChange = onChange).padding(vertical = Spacing.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.editor_notify), style = MyDayTheme.type.bodyStrong, color = c.textPrimary)
+            Text(
+                if (form.remind) stringResource(R.string.editor_notify_hint, Dates.time(form.minuteOfDay, is24Hour)) else stringResource(R.string.editor_notify_off),
+                style = MyDayTheme.type.caption,
+                color = c.textSecondary,
+            )
+        }
+        Switch(checked = form.remind, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+    }
+}
+
+@Composable
+private fun PhotoField(path: String?, importing: Boolean, failed: Boolean, onChoose: () -> Unit, onRemove: () -> Unit) {
+    val c = MyDayTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        Surface(
+            onClick = onChoose,
+            enabled = !importing,
+            modifier = Modifier.fillMaxWidth().height(if (path == null) 72.dp else 132.dp),
+            shape = MyDayShapes.medium,
+            color = c.surface,
+            border = BorderStroke(1.dp, c.outline),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                when {
+                    importing -> CircularProgressIndicator(Modifier.size(24.dp), color = c.textSecondary, strokeWidth = 2.dp)
+                    path == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AddAPhoto, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(Spacing.m))
+                        Text(stringResource(R.string.editor_photo_add), style = MyDayTheme.type.bodyStrong, color = c.textSecondary)
+                    }
+                    else -> {
+                        AsyncImage(localImageModel(path), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Row(Modifier.align(Alignment.BottomEnd).padding(horizontal = Spacing.s), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                            PhotoAction(stringResource(R.string.editor_photo_remove), onRemove)
+                            PhotoAction(stringResource(R.string.editor_photo_change), onChoose)
+                        }
+                    }
+                }
+            }
+        }
+        if (failed) Text(stringResource(R.string.editor_photo_failed), style = MyDayTheme.type.label, color = c.danger)
+    }
+}
+
+@Composable
+private fun PhotoAction(text: String, onClick: () -> Unit) {
+    val c = MyDayTheme.colors
+    Surface(onClick = onClick, shape = MyDayShapes.pill, color = c.background, contentColor = c.textPrimary) {
+        Text(text, style = MyDayTheme.type.label, modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp))
+    }
+}
+
+@Composable
+private fun SaveBar(enabled: Boolean, onSave: () -> Unit) {
+    val c = MyDayTheme.colors
+    Column(
+        Modifier.background(c.background).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        HorizontalDivider(color = c.outline)
+        PrimaryButton(
+            stringResource(R.string.editor_save),
+            onClick = onSave,
+            enabled = enabled,
+            modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(horizontal = Spacing.screen, vertical = Spacing.m),
+        )
+    }
+}
+
+private const val MAX_NAME = 80
+private const val MAX_DESCRIPTION = 1000

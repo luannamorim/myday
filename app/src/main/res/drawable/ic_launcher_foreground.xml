@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MyDay symbol, the rising sun (geometry: ui/components/MyDayMark.kt, docs/BRAND.md). The 24-unit mark is scaled
+     2.25x and centred in the 108dp adaptive icon; its ink stays inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="27" android:translateY="23.963" android:scaleX="2.25" android:scaleY="2.25">
+        <path android:pathData="M7.1,16.4 A4.9,4.9 0 0,1 16.9,16.4 Z" android:fillColor="#FFF5F5F4" />
+        <path android:pathData="M4,19.9 L20,19.9 M4.296,13.897 L2.870,13.433 M7.239,9.847 L6.357,8.633 M12.000,8.300 L12.000,6.800 M19.704,13.897 L21.130,13.433" android:strokeColor="#FFF5F5F4" android:strokeWidth="2.6"
+            android:strokeLineCap="round" android:fillColor="#00000000" />
+        <path android:pathData="M14.961,9.159 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:fillColor="#FF47F55E" />
+    </group>
+</vector>
