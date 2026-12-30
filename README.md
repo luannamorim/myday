@@ -8,17 +8,18 @@ A private, offline Android app that shows your day as a line: times on the left,
 
 ## Features
 
-- **Your activities:** wake up, lunch, sleep, whatever your day is made of. Each has a name and a time, on the weekdays you choose or on a single date, plus an optional description, link and photo.
-- **Today, always:** the app opens on today, at the current time. The line is filled up to a green dot (now), what has passed is dimmed, and a hint tells what comes next and how soon.
+- **Your activities:** wake up, lunch, sleep, whatever your day is made of. Each has a name and a start time, with an end if you want one, on the weekdays you choose or on a single date, plus an optional description, link and photo.
+- **Today, always:** the app opens on today, at the current time. The line is filled up to a green dot (now), what is over is dimmed, and a hint tells what comes next and how soon.
+- **Until when:** an activity with an end takes up a thick stretch of the line, so busy and free time are told apart at a glance.
 - **The next days:** swipe sideways, or tap a day at the top, to see each of the next six days on its own page.
-- **Reminders:** a normal notification at the activity's time, also with the app closed and after a restart. On by default, off per activity.
+- **Reminders:** a normal notification when the activity starts, also with the app closed and after a restart. On by default, off per activity.
 - **Backup:** an encrypted file (AES-256-GCM, key derived from your recovery password), photos included, written to a folder you pick. Runs daily and after changes, keeps the last 7, and supports export and restore.
 - **Dark (default), light or system theme.**
 
 ## Screenshots
 
 <p>
-  <img src="docs/screenshots/today_dark.png" width="200" alt="Today">
+  <img src="docs/screenshots/today_dark.png" width="200" alt="Today, with the current time inside the work block">
   <img src="docs/screenshots/next_day_dark.png" width="200" alt="Tomorrow, one swipe away">
   <img src="docs/screenshots/activities_dark.png" width="200" alt="Activities">
   <img src="docs/screenshots/editor_dark.png" width="200" alt="Editing an activity">
